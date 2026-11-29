@@ -4,6 +4,9 @@ import { useSetupStore } from "../../stores/setup";
 import { useSystemSettings } from "../../composables/useSystemSettings";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import ExitPasswordDialog from "../../components/ExitPasswordDialog.vue";
+
+const showExitDialog = ref(false);
 
 const setupStore = useSetupStore();
 const { isDark } = useSystemSettings();
@@ -25,7 +28,7 @@ const hubUrl = ref(setupStore.hubUrl || "http://127.0.0.1:8356");
 const shopCode = ref(setupStore.shopCode || "");
 const sqlitePath = ref(setupStore.sqlitePath || "");
 const mysqlHost = ref(setupStore.mysqlHost || "localhost");
-const mysqlPort = ref(setupStore.mysqlPort || "3307");
+const mysqlPort = ref(setupStore.mysqlPort || "3306");
 const mysqlUser = ref(setupStore.mysqlUser || "root");
 const mysqlPass = ref(setupStore.mysqlPass || "");
 const mysqlDb = ref(setupStore.mysqlDb || "ims_pro_db");
@@ -336,9 +339,16 @@ function handleReset() {
 <template>
   <div class="setup-container" :class="{ 'light-theme': !isDark }">
     <v-card class="setup-card pa-4" elevation="2" border>
-      <div class="text-center mb-2">
-        <h3 class="setup-title">First-Time Setup</h3>
-        <p class="setup-subtitle mb-0">Configure connection &amp; PC identifiers</p>
+      <div class="d-flex align-center justify-space-between mb-2">
+        <div style="width: 32px;" />
+        <div class="text-center">
+          <h3 class="setup-title">First-Time Setup</h3>
+          <p class="setup-subtitle mb-0">Configure connection &amp; PC identifiers</p>
+        </div>
+        <v-btn icon variant="text" size="small" color="error" title="Exit CIMS Pro" aria-label="Exit CIMS Pro"
+          @click="showExitDialog = true">
+          <v-icon size="20">mdi-power</v-icon>
+        </v-btn>
       </div>
 
       <!-- Tabs Navigation -->
@@ -640,6 +650,8 @@ function handleReset() {
         </v-window-item>
       </v-window>
     </v-card>
+
+    <ExitPasswordDialog v-model="showExitDialog" mode="exit" />
   </div>
 </template>
 
