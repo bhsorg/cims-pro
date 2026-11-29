@@ -376,6 +376,17 @@ async fn handle_text_message(
         "sync:wake" => {
             let _ = app.emit("sync:wake", serde_json::json!({}));
         }
+        "remote_input" => {
+            let kind = parsed.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+            let x = parsed.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let y = parsed.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let button = parsed.get("button").and_then(|v| v.as_i64()).unwrap_or(0);
+            let delta_y = parsed.get("deltaY").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let key = parsed.get("key").and_then(|v| v.as_str()).unwrap_or("");
+            let ctrl = parsed.get("ctrl").and_then(|v| v.as_bool()).unwrap_or(false);
+            let alt = parsed.get("alt").and_then(|v| v.as_bool()).unwrap_or(false);
+            crate::admin_commands::inject_remote_input(kind, x, y, button, delta_y, key, ctrl, alt);
+        }
         _ => {
             eprintln!("[ws_client] Unknown message type: {}", msg_type);
         }

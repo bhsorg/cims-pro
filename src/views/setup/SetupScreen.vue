@@ -20,9 +20,63 @@ const connectionError = ref("");
 const connectionSuccess = ref("");
 
 // Form Fields (pre-fill from setupStore when reconfiguring)
-const engineMode = ref<"hub" | "sqlite" | "mysql">(
+const engineMode = ref<"auto" | "hub" | "sqlite" | "mysql">(
   setupStore.hubMode ? "hub" : (setupStore.dbType || "hub")
 );
+
+async function onModeChange(val: string) {
+  isDbConnected.value = false;
+  connectionSuccess.value = "";
+  connectionError.value = "";
+  if (val !== "auto") return;
+
+  isConnecting.value = true;
+  try {
+    const detected = await invoke<{
+      found: boolean;
+      dbType?: string;
+      sqlitePath?: string;
+      mysqlHost?: string;
+      mysqlPort?: string;
+      mysqlUser?: string;
+      mysqlPass?: string;
+      mysqlDb?: string;
+      wsHost?: string;
+      wsPort?: string;
+    }>("detect_local_ims_config");
+
+    if (!detected.found) {
+      connectionError.value =
+        "IMS Pro configuration not found on this PC. Please select Hub Sync, SQLite, or MySQL manually.";
+      isConnecting.value = false;
+      return;
+    }
+
+    if (detected.dbType === "mysql") {
+      engineMode.value = "mysql";
+      dbType.value = "mysql";
+      mysqlHost.value = detected.mysqlHost || "localhost";
+      mysqlPort.value = detected.mysqlPort || "3306";
+      mysqlUser.value = detected.mysqlUser || "root";
+      mysqlPass.value = detected.mysqlPass || "";
+      mysqlDb.value = detected.mysqlDb || "ims_pro_db";
+    } else {
+      engineMode.value = "sqlite";
+      dbType.value = "sqlite";
+      sqlitePath.value = detected.sqlitePath || "";
+    }
+
+    if (!wsHost.value.trim()) wsHost.value = detected.wsHost || "127.0.0.1";
+    if (!wsPort.value.trim()) wsPort.value = detected.wsPort || "9001";
+
+    isConnecting.value = false;
+    await testConnection();
+  } catch (err: any) {
+    connectionError.value =
+      typeof err === "string" ? err : err?.message || "Auto-detect failed.";
+    isConnecting.value = false;
+  }
+}
 const dbType = ref<"sqlite" | "mysql">(setupStore.dbType || "sqlite");
 const hubUrl = ref(setupStore.hubUrl || "http://127.0.0.1:8356");
 const shopCode = ref(setupStore.shopCode || "");
@@ -387,6 +441,7 @@ function handleReset() {
           <v-select
             v-model="engineMode"
             :items="[
+              { title: 'Auto Configure (Same PC / NComputing)', value: 'auto' },
               { title: 'IMS Hub Sync (Recommended)', value: 'hub' },
               { title: 'SQLite Database', value: 'sqlite' },
               { title: 'MySQL Server', value: 'mysql' }
@@ -396,7 +451,7 @@ function handleReset() {
             density="compact"
             hide-details="auto"
             class="mb-2"
-            @update:model-value="isDbConnected = false; connectionSuccess = ''; connectionError = ''"
+            @update:model-value="onModeChange"
           />
 
           <div v-if="engineMode === 'hub'">

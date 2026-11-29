@@ -1,8 +1,12 @@
 <template>
-  <div class="desktop" :class="{ 'light-theme': !isDark }" @click="closeAllPanels"
-    @contextmenu.prevent="showContextMenu($event)">
-    <div class="glow-orb orb-a" />
-    <div class="glow-orb orb-b" />
+  <div class="desktop" :class="[{ 'light-theme': !isDark }, `cims-theme-${activeCimsThemeId}`]"
+    :style="cimsCustomThemeStyles" @click="closeAllPanels" @contextmenu.prevent="showContextMenu($event)">
+    <DesktopVectorWallpaper :pattern="activeCimsVectorPattern" :is-dark="isDark" />
+    <DesktopHighlightCard :is-dark="isDark" />
+    <template v-if="!activeCimsVectorPattern">
+      <div class="glow-orb orb-a" />
+      <div class="glow-orb orb-b" />
+    </template>
 
     <!-- Teacher screen overlay -->
     <TeacherScreen v-if="isTeacherSharing" :teacher-frame="teacherFrame" :chat-messages="chatMessages"
@@ -12,7 +16,8 @@
     <div class="desktop-icons">
       <div v-for="icon in desktopIcons" :key="icon.id" class="desktop-icon" :class="iconSizeClass" tabindex="0"
         @dblclick="handleShortcutClick(icon)">
-        <v-icon v-if="!icon.iconUrl" :size="computedIconSize" color="white">{{ icon.icon }}</v-icon>
+        <v-icon v-if="!icon.iconUrl" :size="computedIconSize" :color="isDark ? 'white' : '#1e293b'">{{ icon.icon
+          }}</v-icon>
         <v-img v-else :src="icon.iconUrl" :width="computedIconSize" :height="computedIconSize"
           class="mb-1 rounded desktop-icon-img" :transition="false" />
         <span>{{ icon.label }}</span>
@@ -63,6 +68,40 @@
           <div class="context-menu-item" @click="setSortBy('default')">
             <v-icon size="16" class="mr-2" :color="sortBy === 'default' ? 'primary' : 'transparent'">mdi-check</v-icon>
             <span>Default</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Theme Submenu -->
+      <div class="context-menu-item parent" @mouseenter="activeSubmenu = 'theme'" @mouseleave="activeSubmenu = null">
+        <v-icon size="16" class="mr-2">mdi-palette</v-icon>
+        <span>Personalize Theme</span>
+        <v-icon size="14" class="ml-auto">mdi-chevron-right</v-icon>
+
+        <div v-show="activeSubmenu === 'theme'" class="submenu">
+          <div class="context-menu-item" @click="setDarkTheme(false); contextMenu.show = false">
+            <v-icon size="16" class="mr-2" :color="!isDark ? 'primary' : 'transparent'">mdi-check</v-icon>
+            <v-icon size="15" class="mr-2">mdi-white-balance-sunny</v-icon>
+            <span>Light Mode</span>
+          </div>
+          <div class="context-menu-item" @click="setDarkTheme(true); contextMenu.show = false">
+            <v-icon size="16" class="mr-2" :color="isDark ? 'primary' : 'transparent'">mdi-check</v-icon>
+            <v-icon size="15" class="mr-2">mdi-weather-night</v-icon>
+            <span>Dark Mode</span>
+          </div>
+          <v-divider class="my-1" />
+          <div v-for="t in cimsThemes" :key="t.id" class="context-menu-item" @click="changeCimsTheme(t.id)">
+            <v-icon size="16" class="mr-2"
+              :color="activeCimsThemeId === t.id ? 'primary' : 'transparent'">mdi-check</v-icon>
+            <span class="d-flex align-center">
+              <span class="color-dot mr-2" :style="{ backgroundColor: t.secondaryColor }"></span>
+              {{ t.name }}
+            </span>
+          </div>
+          <v-divider class="my-1" />
+          <div class="context-menu-item" @click="openPersonalizeModal">
+            <v-icon size="16" class="mr-2">mdi-cog-outline</v-icon>
+            <span>Customize...</span>
           </div>
         </div>
       </div>
@@ -176,21 +215,22 @@
 
     <!-- Taskbar -->
     <div class="taskbar" @click.stop>
-      <v-btn icon variant="text" class="launcher-btn" :class="{ active: launcherOpen }" aria-label="Open launcher"
-        @click="toggleLauncher">
-        <svg viewBox="0 0 48 48" width="20" height="20">
+      <v-btn icon variant="text" size="small" class="launcher-btn" :class="{ active: launcherOpen }"
+        aria-label="Open launcher" title="App Launcher" @click="toggleLauncher">
+        <svg viewBox="0 0 48 48" width="18" height="18">
           <polygon points="24,3 43,13.5 43,34.5 24,45 5,34.5 5,13.5" fill="none" stroke="currentColor"
-            stroke-width="3" />
+            stroke-width="3.2" />
         </svg>
       </v-btn>
 
-      <v-text-field v-model="searchQuery" placeholder="Search CIMS" density="compact" variant="solo" hide-details
-        prepend-inner-icon="mdi-magnify" class="taskbar-search" @keyup.enter="handleSearchEnter"
-        @keydown.esc="searchQuery = ''" />
+      <v-text-field v-model="searchQuery" placeholder="Search CIMS apps & modules..." density="compact"
+        variant="outlined" hide-details clearable prepend-inner-icon="mdi-magnify" class="taskbar-search"
+        @keyup.enter="handleSearchEnter" @keydown.esc="searchQuery = ''" />
 
       <!-- Search Results Popup -->
-      <v-card v-if="searchQuery.trim().length > 0" class="taskbar-search-results pa-2" border @click.stop>
-        <div v-if="searchResults.length === 0" class="text-caption pa-2 opacity-70">
+      <v-card v-if="searchQuery.trim().length > 0" color="surface" class="taskbar-search-results pa-2" rounded="sm"
+        border @click.stop>
+        <div v-if="searchResults.length === 0" class="text-caption pa-2 text-medium-emphasis">
           No matching apps or modules found
         </div>
         <v-list v-else density="compact" class="pa-0 bg-transparent">
@@ -205,32 +245,24 @@
             </template>
             <v-list-item-title class="text-body-2">{{ item.label }}</v-list-item-title>
             <template #append>
-              <span class="text-caption opacity-60">{{ item.kind }}</span>
+              <span class="text-caption text-medium-emphasis">{{ item.kind }}</span>
             </template>
           </v-list-item>
         </v-list>
       </v-card>
 
+      <div class="taskbar-divider" />
+
       <div class="taskbar-apps">
-        <v-btn v-for="app in taskbarApps" :key="app.id" icon variant="text" class="taskbar-app-btn"
-          :aria-label="app.name" @click="openApp(app)">
-          <v-icon size="20">{{ app.icon }}</v-icon>
+        <v-btn v-for="app in taskbarApps" :key="app.id" icon variant="text" size="small" class="taskbar-app-btn"
+          :title="app.name" :aria-label="app.name" @click="openApp(app)">
+          <v-icon size="18">{{ app.icon }}</v-icon>
         </v-btn>
       </div>
 
       <div class="taskbar-spacer" />
 
-      <div class="system-tray" @click="toggleControlHub">
-        <v-icon size="16" class="tray-icon">mdi-chevron-up</v-icon>
-        <div class="ws-status-dot" :class="wsStatus" :title="'Server: ' + wsStatus" />
-        <v-icon size="16" class="tray-icon">mdi-signal</v-icon>
-        <v-icon size="16" class="tray-icon">mdi-volume-high</v-icon>
-        <v-icon size="16" class="tray-icon">mdi-battery-80</v-icon>
-        <v-badge :content="notifications.length" :model-value="notifications.length > 0" color="error" offset-x="2"
-          offset-y="2">
-          <v-icon size="16" class="tray-icon">mdi-bell-outline</v-icon>
-        </v-badge>
-      </div>
+      <TaskbarSyncIndicator :ws-status="wsStatus" :is-dark="isDark" class="mr-1" />
 
       <v-chip
         v-if="formattedRemaining"
@@ -238,15 +270,35 @@
         variant="flat"
         :color="(remainingSeconds ?? 999) <= 300 ? 'error' : 'info'"
         prepend-icon="mdi-timer-outline"
-        class="mr-2"
+        class="taskbar-timer-chip mr-1"
       >
         {{ formattedRemaining }}
       </v-chip>
+
+      <div class="system-tray" @click="toggleControlHub">
+        <v-icon size="15" class="tray-icon">mdi-chevron-up</v-icon>
+        <button type="button" class="tray-minimize-btn" title="Minimize to Tray & Timer Strip"
+          aria-label="Minimize to Tray" @click.stop="invoke('minimize_to_timer_strip')">
+          <v-icon size="15" class="tray-icon">mdi-window-minimize</v-icon>
+        </button>
+        <div class="ws-status-dot" :class="wsStatus" :title="'Server: ' + wsStatus" />
+        <v-icon size="15" class="tray-icon">mdi-signal</v-icon>
+        <v-icon size="15" class="tray-icon">mdi-volume-high</v-icon>
+        <v-icon size="15" class="tray-icon">mdi-battery-80</v-icon>
+        <v-badge :content="notifications.length" :model-value="notifications.length > 0" color="error" offset-x="2"
+          offset-y="2">
+          <v-icon size="15" class="tray-icon">mdi-bell-outline</v-icon>
+        </v-badge>
+      </div>
+
+      <div class="taskbar-divider" />
 
       <div class="taskbar-clock" @click="toggleControlHub">
         <div class="clock-time">{{ currentTime }}</div>
         <div class="clock-date">{{ currentDate }}</div>
       </div>
+
+      <div class="show-desktop-sliver" title="Show Desktop" @click="closeAllPanels" />
     </div>
     <!-- Desktop Watermark -->
     <div class="desktop-watermark">
@@ -298,58 +350,8 @@
     </v-dialog>
 
     <!-- Notifications History Dialog -->
-    <v-dialog v-model="showHistoryDialog" max-width="600px">
-      <v-card color="surface" class="border">
-        <v-card-title class="d-flex align-center justify-space-between border-b pa-4">
-          <div class="d-flex align-center">
-            <v-icon color="primary" class="mr-2">mdi-history</v-icon>
-            <span class="text-h6 font-weight-bold">Notification History</span>
-          </div>
-          <v-btn icon variant="text" size="small" @click="showHistoryDialog = false">
-            <v-icon>mdi-close</v-icon>
-          </v-btn>
-        </v-card-title>
-
-        <v-card-text class="pa-4" style="max-height: 400px; overflow-y: auto;">
-          <div v-if="!historyNotifications.length" class="text-center py-8 text-medium-emphasis">
-            No notification history found.
-          </div>
-          <div v-else class="d-flex flex-column">
-            <div v-for="hn in historyNotifications" :key="hn.id"
-              class="d-flex align-start pa-3 border-b position-relative"
-              style="cursor: pointer; background: rgba(255, 255, 255, 0.02); border-radius: 6px; margin-bottom: 8px;"
-              @click="showNotificationDetailFromHistory(hn)">
-              <!-- Unread status dot -->
-              <div v-if="!hn.is_read" class="position-absolute"
-                style="top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background-color: #06e5f0;"
-                title="Unread"></div>
-
-              <v-icon color="primary" class="mr-3 mt-1">mdi-bell-outline</v-icon>
-              <div class="flex-grow-1">
-                <div class="font-weight-bold text-subtitle-2" :class="{ 'text-cyan-accent-2': !hn.is_read }">
-                  {{ hn.title }}
-                </div>
-                <div class="text-caption text-medium-emphasis mb-1">
-                  Date: {{ hn.created_at || 'N/A' }}
-                </div>
-                <div class="text-body-2" style="white-space: pre-wrap; color: rgba(255, 255, 255, 0.9);">
-                  {{ hn.body }}
-                </div>
-              </div>
-            </div>
-          </div>
-        </v-card-text>
-
-        <v-card-actions class="d-flex justify-space-between border-t pa-3">
-          <v-btn color="error" variant="text" prepend-icon="mdi-delete-sweep" @click="clearAllNotificationsFromHistory">
-            Clear All
-          </v-btn>
-          <v-btn color="primary" variant="flat" prepend-icon="mdi-close" @click="showHistoryDialog = false">
-            Close
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+    <NotificationHistoryDialog v-model="showHistoryDialog" :items="historyNotifications"
+      @select="showNotificationDetailFromHistory" @clear-all="clearAllNotificationsFromHistory" />
 
     <!-- Profile Dialog -->
     <v-dialog v-model="showProfileDialog" max-width="500px">
@@ -541,19 +543,19 @@
     </v-dialog>
 
     <!-- Login History Dialog -->
-    <v-dialog v-model="showLoginHistoryDialog" max-width="800px" scrollable>
+    <v-dialog v-model="showLoginHistoryDialog" max-width="760px" scrollable :transition="false">
       <v-card color="surface" class="border d-flex flex-column" style="max-height: 85vh;">
-        <v-card-title class="d-flex align-center justify-space-between border-b pa-4 flex-shrink-0">
+        <v-card-title class="d-flex align-center justify-space-between border-b px-4 py-2 flex-shrink-0">
           <div class="d-flex align-center">
-            <v-icon color="primary" class="mr-2">mdi-history</v-icon>
-            <span class="text-h6 font-weight-bold">User Login History</span>
+            <v-icon color="primary" size="20" class="mr-2">mdi-history</v-icon>
+            <span class="text-subtitle-1 font-weight-bold">User Login History</span>
           </div>
-          <v-btn icon variant="text" size="small" @click="showLoginHistoryDialog = false">
-            <v-icon>mdi-close</v-icon>
+          <v-btn icon variant="text" size="x-small" @click="showLoginHistoryDialog = false">
+            <v-icon size="18">mdi-close</v-icon>
           </v-btn>
         </v-card-title>
 
-        <v-card-text class="pa-4" style="overflow: hidden;">
+        <v-card-text class="pa-3" style="overflow: hidden;">
           <div v-if="loadingLoginHistory" class="text-center py-6">
             <v-progress-circular indeterminate color="primary" />
           </div>
@@ -569,21 +571,22 @@
               placeholder="Search by PC, user, IP or date..."
               prepend-inner-icon="mdi-magnify"
               hide-details
-              class="mb-3 flex-shrink-0"
+              class="mb-2 flex-shrink-0"
               clearable
               @update:model-value="loginHistoryPage = 1"
             />
 
-            <!-- Table -->
-            <v-table density="compact" fixed-header height="340px" class="border rounded bg-transparent mb-2">
+            <!-- Slim Table -->
+            <v-table density="compact" fixed-header height="320px"
+              class="slim-history-table border rounded bg-transparent">
               <thead>
                 <tr>
-                  <th class="text-left font-weight-bold py-2 text-medium-emphasis">PC Name</th>
-                  <th class="text-left font-weight-bold py-2 text-medium-emphasis">OS User</th>
-                  <th class="text-left font-weight-bold py-2 text-medium-emphasis">IP Address</th>
-                  <th class="text-left font-weight-bold py-2 text-medium-emphasis">Login Time</th>
-                  <th class="text-left font-weight-bold py-2 text-medium-emphasis">Logout Time</th>
-                  <th class="text-right font-weight-bold py-2 text-medium-emphasis">Usage</th>
+                  <th class="text-left font-weight-bold text-medium-emphasis">PC Name</th>
+                  <th class="text-left font-weight-bold text-medium-emphasis">OS User</th>
+                  <th class="text-left font-weight-bold text-medium-emphasis">IP Address</th>
+                  <th class="text-left font-weight-bold text-medium-emphasis">Login Time</th>
+                  <th class="text-left font-weight-bold text-medium-emphasis">Logout Time</th>
+                  <th class="text-right font-weight-bold text-medium-emphasis">Usage</th>
                 </tr>
               </thead>
               <tbody>
@@ -591,40 +594,40 @@
                   <td colspan="6" class="text-center py-4 text-medium-emphasis">No login history found.</td>
                 </tr>
                 <tr v-for="log in paginatedLoginHistory" :key="log.id">
-                  <td class="py-2">{{ log.pc_name }}</td>
-                  <td class="py-2">{{ log.pc_user_name }}</td>
-                  <td class="py-2">{{ log.ip_address }}</td>
-                  <td class="py-2 text-caption text-medium-emphasis">{{ formatDateTime(log.login_at) }}</td>
-                  <td class="py-2 text-caption text-medium-emphasis">{{ formatDateTime(log.logout_at) }}</td>
-                  <td class="text-right py-2 font-weight-medium text-cyan-lighten-1">{{ log.usage_minute }} min</td>
+                  <td class="font-weight-medium">{{ log.pc_name }}</td>
+                  <td>{{ log.pc_user_name }}</td>
+                  <td>{{ log.ip_address }}</td>
+                  <td class="text-medium-emphasis">{{ formatDateTime(log.login_at) }}</td>
+                  <td class="text-medium-emphasis">{{ formatDateTime(log.logout_at) }}</td>
+                  <td class="text-right font-weight-bold text-primary">{{ log.usage_minute }} min</td>
                 </tr>
               </tbody>
             </v-table>
 
             <!-- Custom Pagination -->
-            <div class="d-flex align-center justify-space-between mt-3 px-1">
+            <div class="d-flex align-center justify-space-between mt-2 px-1">
               <div class="text-caption opacity-60">
                 Showing {{ filteredLoginHistory.length === 0 ? 0 : (loginHistoryPage - 1) * loginHistoryItemsPerPage + 1
                 }} to {{ Math.min(loginHistoryPage * loginHistoryItemsPerPage, filteredLoginHistory.length) }} of {{
                 filteredLoginHistory.length }} entries
               </div>
-              <div class="d-flex align-center gap-2">
-                <v-btn icon="mdi-chevron-left" variant="text" density="comfortable" :disabled="loginHistoryPage <= 1"
+              <div class="d-flex align-center gap-1">
+                <v-btn icon="mdi-chevron-left" variant="text" size="x-small" :disabled="loginHistoryPage <= 1"
                   @click="loginHistoryPage--" />
                 <span class="text-caption font-weight-bold mx-1">Page {{ loginHistoryPage }} of {{
                   totalLoginHistoryPages }}</span>
-                <v-btn icon="mdi-chevron-right" variant="text" density="comfortable"
+                <v-btn icon="mdi-chevron-right" variant="text" size="x-small"
                   :disabled="loginHistoryPage >= totalLoginHistoryPages" @click="loginHistoryPage++" />
               </div>
             </div>
           </div>
         </v-card-text>
 
-        <v-card-actions class="d-flex justify-space-between border-t pa-3">
-          <v-btn variant="text" prepend-icon="mdi-close" @click="showLoginHistoryDialog = false">
+        <v-card-actions class="d-flex justify-space-between border-t px-3 py-2">
+          <v-btn size="small" variant="text" prepend-icon="mdi-close" @click="showLoginHistoryDialog = false">
             Close
           </v-btn>
-          <v-btn color="primary" variant="flat" prepend-icon="mdi-refresh" @click="openLoginHistoryDialog">
+          <v-btn size="small" color="primary" variant="flat" prepend-icon="mdi-refresh" @click="openLoginHistoryDialog">
             Refresh
           </v-btn>
         </v-card-actions>
@@ -653,8 +656,143 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
+    <!-- Personalize Theme Dialog -->
+    <v-dialog v-model="showPersonalizeDialog" max-width="640px" scrollable
+      :content-class="`cims-theme-${activeCimsThemeId}`" :transition="false">
+      <v-card color="surface" class="border" rounded="sm">
+        <v-card-title class="d-flex align-center justify-space-between border-b px-4 py-3">
+          <div class="d-flex align-center">
+            <v-icon color="primary" size="20" class="mr-2">mdi-palette</v-icon>
+            <span class="text-subtitle-1 font-weight-bold">Customize CIMS Desktop Theme</span>
+          </div>
+          <v-btn icon variant="text" size="small" @click="cancelPersonalizeModal">
+            <v-icon size="18">mdi-close</v-icon>
+          </v-btn>
+        </v-card-title>
+
+        <v-card-text class="pa-4">
+          <!-- Appearance Mode -->
+          <div class="d-flex align-center justify-space-between mb-4 pa-2 border rounded-sm">
+            <div>
+              <div class="text-body-2 font-weight-bold">Appearance Mode</div>
+              <div class="text-caption text-medium-emphasis">Switch between Light and Dark CIMS UI</div>
+            </div>
+            <div class="d-flex ga-2">
+              <v-btn size="small" :variant="!isDark ? 'flat' : 'outlined'" :color="!isDark ? 'primary' : undefined"
+                prepend-icon="mdi-white-balance-sunny" @click="setDarkTheme(false)">
+                Light
+              </v-btn>
+              <v-btn size="small" :variant="isDark ? 'flat' : 'outlined'" :color="isDark ? 'primary' : undefined"
+                prepend-icon="mdi-weather-night" @click="setDarkTheme(true)">
+                Dark
+              </v-btn>
+            </div>
+          </div>
+
+          <!-- Live Mini Desktop Preview -->
+          <div class="mb-4">
+            <div class="text-caption text-medium-emphasis font-weight-bold mb-1 text-uppercase">Live Preview</div>
+            <div class="theme-preview-box border" :style="{ backgroundColor: previewCimsThemePalette.bgColor }">
+              <DesktopVectorWallpaper :pattern="activeCimsVectorPattern" :is-dark="isDark" />
+              <div class="preview-desktop-icons">
+                <div class="preview-icon-dot"></div>
+                <div class="preview-icon-dot"></div>
+              </div>
+              <div class="preview-start-panel" :style="{ backgroundColor: previewCimsThemePalette.panelBg }">
+                <div class="preview-start-tiles">
+                  <div class="preview-tile" :style="{ backgroundColor: previewCimsThemePalette.accentColor }"></div>
+                  <div class="preview-tile preview-tile-muted"></div>
+                </div>
+              </div>
+              <div class="preview-taskbar" :style="{ backgroundColor: previewCimsThemePalette.taskbarBg }">
+                <div class="preview-start-btn" :style="{ backgroundColor: previewCimsThemePalette.accentColor }"></div>
+                <div class="preview-taskbar-pill"></div>
+                <div class="preview-taskbar-clock"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Student Theme Presets -->
+          <div class="mb-4">
+            <div class="text-caption text-medium-emphasis font-weight-bold mb-2 text-uppercase">Student Vector Themes
+            </div>
+            <v-row dense>
+              <v-col v-for="t in cimsThemes" :key="t.id" cols="6" sm="4">
+                <v-card variant="outlined" class="pa-2 d-flex align-center justify-space-between cursor-pointer"
+                  :class="activeCimsThemeId === t.id ? 'border-primary bg-surface-variant' : ''" rounded="sm"
+                  @click="activeCimsThemeId = t.id">
+                  <div class="d-flex align-center" style="min-width: 0;">
+                    <div class="preset-swatch mr-2">
+                      <span :style="{ backgroundColor: t.primaryColor }"></span>
+                      <span :style="{ backgroundColor: t.secondaryColor }"></span>
+                    </div>
+                    <span class="text-body-2 font-weight-medium text-truncate">{{ t.name }}</span>
+                  </div>
+                  <div class="d-flex align-center ga-1">
+                    <v-icon v-if="t.vectorPattern" size="13" color="medium-emphasis">mdi-vector-polygon</v-icon>
+                    <v-icon v-if="activeCimsThemeId === t.id" color="primary" size="16">mdi-check-circle</v-icon>
+                  </div>
+                </v-card>
+              </v-col>
+              <v-col cols="6" sm="4">
+                <v-card variant="outlined" class="pa-2 d-flex align-center justify-space-between cursor-pointer"
+                  :class="activeCimsThemeId === 'custom' ? 'border-primary bg-surface-variant' : ''" rounded="sm"
+                  @click="activeCimsThemeId = 'custom'">
+                  <div class="d-flex align-center" style="min-width: 0;">
+                    <div class="preset-swatch mr-2">
+                      <span :style="{ backgroundColor: cimsCustomTheme.bgColor }"></span>
+                      <span :style="{ backgroundColor: cimsCustomTheme.accentColor }"></span>
+                    </div>
+                    <span class="text-body-2 font-weight-medium text-truncate">Custom</span>
+                  </div>
+                  <v-icon v-if="activeCimsThemeId === 'custom'" color="primary" size="16">mdi-check-circle</v-icon>
+                </v-card>
+              </v-col>
+            </v-row>
+          </div>
+
+          <!-- Custom Color Settings -->
+          <div v-if="activeCimsThemeId === 'custom'" class="border-t pt-3">
+            <div class="d-flex align-center justify-space-between mb-2">
+              <span class="text-caption text-medium-emphasis font-weight-bold text-uppercase">Custom Colors</span>
+              <v-btn size="x-small" variant="text" color="secondary" prepend-icon="mdi-restore"
+                @click="resetCimsCustomDefaults">
+                Reset Defaults
+              </v-btn>
+            </div>
+            <v-row dense>
+              <v-col v-for="field in cimsCustomFields" :key="field.key" cols="12" sm="6">
+                <div class="border rounded-sm pa-2">
+                  <div class="text-caption font-weight-medium mb-1">{{ field.label }}</div>
+                  <div class="d-flex align-center ga-2">
+                    <label class="color-picker-swatch border">
+                      <input v-model="cimsCustomTheme[field.key]" type="color" />
+                    </label>
+                    <v-text-field v-model="cimsCustomTheme[field.key]" :rules="[cimsHexColorRule]" maxlength="7"
+                      density="compact" variant="outlined" hide-details="auto" placeholder="#0f172a"
+                      class="flex-grow-1" />
+                  </div>
+                </div>
+              </v-col>
+            </v-row>
+          </div>
+        </v-card-text>
+
+        <v-card-actions class="d-flex justify-space-between border-t px-4 py-3">
+          <v-btn color="error" variant="text" prepend-icon="mdi-close" @click="cancelPersonalizeModal">
+            Cancel
+          </v-btn>
+          <v-btn color="primary" variant="flat" prepend-icon="mdi-content-save" :disabled="!isCimsCustomValid"
+            @click="saveCimsThemeSettings">
+            Save & Apply
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <!-- Student Examinations Center Component -->
     <StudentExaminations v-model="showExaminationsCenter" :default-tab="examCenterDefaultTab" />
+    <TechVocabularyDialog v-model="showVocabularyDialog" />
   </div>
 </template>
 
@@ -669,6 +807,11 @@ import { useLabTimer } from '../../composables/useLabTimer'
 import { invoke } from '@tauri-apps/api/core'
 import TeacherScreen from './TeacherScreen.vue'
 import StudentExaminations from './StudentExaminations.vue'
+import DesktopVectorWallpaper from '../../components/DesktopVectorWallpaper.vue'
+import DesktopHighlightCard from '../../components/DesktopHighlightCard.vue'
+import TaskbarSyncIndicator from '../../components/TaskbarSyncIndicator.vue'
+import TechVocabularyDialog from '../../components/TechVocabularyDialog.vue'
+import NotificationHistoryDialog from '../../components/NotificationHistoryDialog.vue'
 import maleAvatar from '../../assets/male.png'
 import femaleAvatar from '../../assets/female.png'
 import teacherMaleAvatar from '../../assets/teacher_male.png'
@@ -791,6 +934,116 @@ function setSortBy(sortType) {
   contextMenu.show = false
 }
 
+const cimsThemes = ref([
+  { id: 'cyber', name: 'Cyber Grid', primaryColor: '#0d0b21', secondaryColor: '#ec4899', vectorPattern: 'cyber' },
+  { id: 'space', name: 'Cosmic Orbit', primaryColor: '#080d1a', secondaryColor: '#38bdf8', vectorPattern: 'space' },
+  { id: 'code', name: 'Dev Matrix', primaryColor: '#0a1914', secondaryColor: '#10b981', vectorPattern: 'code' },
+  { id: 'campus', name: 'Study Studio', primaryColor: '#1b1429', secondaryColor: '#f59e0b', vectorPattern: 'campus' },
+  { id: 'botanic', name: 'Mint Flora', primaryColor: '#0b221e', secondaryColor: '#14b8a6', vectorPattern: 'botanic' },
+  { id: 'classic', name: 'Classic Slate', primaryColor: '#131a2e', secondaryColor: '#06b6d4' },
+])
+
+const activeCimsThemeId = ref('cyber')
+const showPersonalizeDialog = ref(false)
+const cimsThemeIdBackup = ref('cyber')
+const cimsIsDarkBackup = ref(false)
+const DEFAULT_CIMS_CUSTOM_THEME = {
+  bgColor: '#0f172a',
+  taskbarBg: '#090d16',
+  panelBg: '#131c31',
+  accentColor: '#06b6d4',
+}
+const cimsCustomTheme = ref({ ...DEFAULT_CIMS_CUSTOM_THEME })
+const cimsCustomThemeBackup = ref(null)
+
+const cimsCustomFields = [
+  { key: 'bgColor', label: 'Desktop Wallpaper' },
+  { key: 'taskbarBg', label: 'Taskbar Background' },
+  { key: 'panelBg', label: 'Launcher & Control Hub' },
+  { key: 'accentColor', label: 'Accent / Highlight' },
+]
+
+const CIMS_HEX_RE = /^#[0-9A-Fa-f]{6}$/
+function cimsHexColorRule(val) {
+  return CIMS_HEX_RE.test((val || '').trim()) || 'Use #RRGGBB'
+}
+
+const isCimsCustomValid = computed(() => {
+  if (activeCimsThemeId.value !== 'custom') return true
+  return cimsCustomFields.every((f) => CIMS_HEX_RE.test((cimsCustomTheme.value[f.key] || '').trim()))
+})
+
+const activeCimsVectorPattern = computed(() => {
+  return cimsThemes.value.find((t) => t.id === activeCimsThemeId.value)?.vectorPattern ?? null
+})
+
+const previewCimsThemePalette = computed(() => {
+  if (activeCimsThemeId.value === 'custom') {
+    return cimsCustomTheme.value
+  }
+  const preset = cimsThemes.value.find((t) => t.id === activeCimsThemeId.value) || cimsThemes.value[0]
+  if (!isDark.value) {
+    return {
+      bgColor: '#e2ebf0',
+      taskbarBg: '#dce1eb',
+      panelBg: '#f0f4f8',
+      accentColor: preset.secondaryColor,
+    }
+  }
+  return {
+    bgColor: preset.primaryColor,
+    taskbarBg: preset.primaryColor,
+    panelBg: preset.primaryColor,
+    accentColor: preset.secondaryColor,
+  }
+})
+
+const cimsCustomThemeStyles = computed(() => {
+  if (activeCimsThemeId.value !== 'custom') return {}
+  return {
+    '--cims-bg-color': cimsCustomTheme.value.bgColor,
+    '--cims-taskbar-bg': cimsCustomTheme.value.taskbarBg,
+    '--cims-panel-bg': cimsCustomTheme.value.panelBg,
+    '--cims-accent-color': cimsCustomTheme.value.accentColor,
+  }
+})
+
+function openPersonalizeModal() {
+  closeAllPanels()
+  cimsCustomThemeBackup.value = { ...cimsCustomTheme.value }
+  cimsThemeIdBackup.value = activeCimsThemeId.value
+  cimsIsDarkBackup.value = isDark.value
+  showPersonalizeDialog.value = true
+}
+
+function cancelPersonalizeModal() {
+  if (cimsCustomThemeBackup.value) {
+    cimsCustomTheme.value = { ...cimsCustomThemeBackup.value }
+  }
+  activeCimsThemeId.value = cimsThemeIdBackup.value
+  setDarkTheme(cimsIsDarkBackup.value)
+  showPersonalizeDialog.value = false
+}
+
+function resetCimsCustomDefaults() {
+  cimsCustomTheme.value = { ...DEFAULT_CIMS_CUSTOM_THEME }
+}
+
+function saveCimsThemeSettings() {
+  if (!isCimsCustomValid.value) return
+  const loginId = authStore.user?.login_id || 'guest'
+  localStorage.setItem(`cims-ui-custom-theme-${loginId}`, JSON.stringify(cimsCustomTheme.value))
+  localStorage.setItem(`cims-ui-theme-id-${loginId}`, activeCimsThemeId.value)
+  showPersonalizeDialog.value = false
+}
+
+function changeCimsTheme(themeId) {
+  const loginId = authStore.user?.login_id || 'guest'
+  activeCimsThemeId.value = themeId
+  localStorage.setItem(`cims-ui-theme-id-${loginId}`, themeId)
+  contextMenu.show = false
+}
+
 // Watch sortBy to apply sorting dynamically
 watch(sortBy, () => {
   if (desktopIcons.value) {
@@ -842,7 +1095,8 @@ async function handleRefresh() {
       { id: 4, icon: 'mdi-cloud-outline', label: 'Cloud Drive', path: 'shell:Profile' },
       { id: 101, icon: 'mdi-account-box-outline', label: 'My Profile' },
       { id: 102, icon: 'mdi-cash-register', label: 'My Fees' },
-      { id: 103, icon: 'mdi-history', label: 'Login History' }
+      { id: 103, icon: 'mdi-history', label: 'Login History' },
+      { id: 104, icon: 'mdi-book-alphabet', label: 'Tech Vocabulary' }
     ]
     const shortcuts = await invoke('get_desktop_shortcuts')
     let idCounter = 10
@@ -945,6 +1199,8 @@ async function handleShortcutClick(icon) {
     await openFeesDialog();
   } else if (icon.id === 103) {
     await openLoginHistoryDialog();
+  } else if (icon.id === 104) {
+    showVocabularyDialog.value = true;
   } else if (icon.label === 'Examinations') {
     examCenterDefaultTab.value = 'exams';
     showExaminationsCenter.value = true;
@@ -968,14 +1224,18 @@ const desktopIcons = ref([
   { id: 4, icon: 'mdi-cloud-outline', label: 'Cloud Drive', path: 'shell:Profile' },
   { id: 101, icon: 'mdi-account-box-outline', label: 'My Profile' },
   { id: 102, icon: 'mdi-cash-register', label: 'My Fees' },
-  { id: 103, icon: 'mdi-history', label: 'Login History' }
+  { id: 103, icon: 'mdi-history', label: 'Login History' },
+  { id: 104, icon: 'mdi-book-alphabet', label: 'Tech Vocabulary' }
 ])
+
+const showVocabularyDialog = ref(false)
 
 // Pinned launcher apps matching student dashboard requirements
 const pinnedApps = ref([
   { id: 1, name: 'My Profile', icon: 'mdi-account-box-outline' },
   { id: 2, name: 'My Fee', icon: 'mdi-cash-register' },
   { id: 13, name: 'Login History', icon: 'mdi-history' },
+  { id: 14, name: 'Tech Vocabulary', icon: 'mdi-book-alphabet' },
   { id: 3, name: 'Notifications', icon: 'mdi-bell-outline' },
   { id: 4, name: 'Examinations', icon: 'mdi-file-document-multiple-outline' },
   { id: 5, name: 'Results', icon: 'mdi-trophy-outline' },
@@ -1236,7 +1496,7 @@ const quickActions = reactive([
   { id: 1, label: 'Wi-Fi', icon: 'mdi-wifi', active: true },
   { id: 2, label: 'Bluetooth', icon: 'mdi-bluetooth', active: false },
   { id: 3, label: 'Airplane', icon: 'mdi-airplane', active: false },
-  { id: 4, label: 'Night mode', icon: 'mdi-weather-night', active: isDark.value },
+  { id: 4, label: 'Dark mode', icon: 'mdi-weather-night', active: isDark.value },
   { id: 5, label: 'Class Connect+', icon: 'mdi-lan-connect', active: false },
   { id: 6, label: 'Focus', icon: 'mdi-moon-waning-crescent', active: false }
 ])
@@ -1295,6 +1555,8 @@ async function openApp(app) {
     await openFeesDialog()
   } else if (app.name === 'Login History') {
     await openLoginHistoryDialog()
+  } else if (app.name === 'Tech Vocabulary') {
+    showVocabularyDialog.value = true
   } else if (app.name === 'Notifications') {
     await openHistoryDialog()
   } else if (app.name === 'Settings') {
@@ -1345,6 +1607,20 @@ let notifIntervalId = null;
 
 onMounted(async () => {
   window.addEventListener('keydown', handleKeydown)
+
+  const loginId = authStore.user?.login_id || 'guest'
+  const savedCimsTheme = localStorage.getItem(`cims-ui-theme-id-${loginId}`)
+  if (savedCimsTheme && (savedCimsTheme === 'custom' || cimsThemes.value.some((t) => t.id === savedCimsTheme))) {
+    activeCimsThemeId.value = savedCimsTheme
+  }
+  const savedCimsCustom = localStorage.getItem(`cims-ui-custom-theme-${loginId}`)
+  if (savedCimsCustom) {
+    try {
+      cimsCustomTheme.value = JSON.parse(savedCimsCustom)
+    } catch (e) {
+      console.error('Failed to parse CIMS custom theme:', e)
+    }
+  }
 
   // Fetch database notifications initially and poll periodically
   await fetchNotifications();
@@ -1420,6 +1696,7 @@ onUnmounted(() => {
 /* ---------- Desktop icons ---------- */
 .desktop-icons {
   position: absolute;
+  z-index: 1;
   left: 20px;
   top: 20px;
   display: flex;
@@ -1484,92 +1761,153 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 50px;
+  height: 44px;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 6px;
+  gap: 6px;
+    padding: 0 4px 0 8px;
   background: #0a0e1a;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
   z-index: 20;
 }
 
 .launcher-btn {
-  color: #06e5f0 !important;
-  border-radius: 6px !important;
+  color: var(--cims-accent-color, #38bdf8) !important;
+    border-radius: 4px !important;
+    width: 34px !important;
+    height: 34px !important;
 }
 
 .launcher-btn:hover,
 .launcher-btn.active {
-  background: rgba(6, 229, 240, 0.12) !important;
-  box-shadow: 0 0 14px rgba(6, 229, 240, 0.35);
+  background: rgba(255, 255, 255, 0.1) !important;
+  }
+  
+  .desktop.light-theme .launcher-btn:hover,
+  .desktop.light-theme .launcher-btn.active {
+    background: rgba(0, 0, 0, 0.08) !important;
 }
 
 .taskbar-search {
-  width: 260px;
-  max-width: 32vw;
+  width: 240px;
+    max-width: 28vw;
 }
 
 .taskbar-search-results {
   position: fixed;
-  bottom: 58px;
-  left: 56px;
+  bottom: 50px;
+    left: 48px;
   width: 300px;
   max-height: 340px;
   overflow-y: auto;
   z-index: 2500;
-  background-color: #151d32 !important;
-  color: #ffffff;
 }
 
 .taskbar-search :deep(.v-field) {
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06) !important;
-  min-height: 34px;
+  border-radius: 4px;
+    background: rgba(255, 255, 255, 0.07);
+    min-height: 30px !important;
+    height: 30px !important;
+  }
+  
+  .taskbar-search :deep(.v-field__input) {
+    min-height: 30px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    font-size: 0.78rem;
 }
 
 .taskbar-search :deep(input) {
   color: #fff;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
 .taskbar-search :deep(.v-icon) {
   color: rgba(255, 255, 255, 0.7);
+  font-size: 16px;
+  }
+  
+  .taskbar-divider {
+    width: 1px;
+    height: 22px;
+    background: rgba(255, 255, 255, 0.12);
+    margin: 0 2px;
+    flex-shrink: 0;
+  }
+  
+  .desktop.light-theme .taskbar-divider {
+    background: rgba(0, 0, 0, 0.12);
 }
 
 .taskbar-apps {
   display: flex;
   align-items: center;
+  gap: 2px;
 }
 
 .taskbar-app-btn {
   color: #fff !important;
-  border-radius: 6px !important;
+  border-radius: 4px !important;
+    width: 34px !important;
+    height: 34px !important;
 }
 
 .taskbar-app-btn:hover {
   background: rgba(255, 255, 255, 0.1) !important;
-  box-shadow: 0 0 10px rgba(155, 92, 255, 0.3);
+}
+
+.desktop.light-theme .taskbar-app-btn:hover {
+  background: rgba(0, 0, 0, 0.08) !important;
 }
 
 .taskbar-spacer {
   flex: 1 1 auto;
 }
 
+.taskbar-timer-chip {
+  font-family: monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  height: 26px !important;
+}
 .system-tray {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  height: 100%;
+  gap: 8px;
+    padding: 0 8px;
+    height: 34px;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .system-tray:hover {
   background: rgba(255, 255, 255, 0.08);
 }
 
+.desktop.light-theme .system-tray:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.tray-minimize-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.tray-minimize-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.desktop.light-theme .tray-minimize-btn:hover {
+  background: rgba(0, 0, 0, 0.1);
+}
 .tray-icon {
   color: #fff !important;
 }
@@ -1595,25 +1933,53 @@ onUnmounted(() => {
 }
 
 .taskbar-clock {
-  padding: 4px 12px;
+  padding: 4px 10px;
+    height: 34px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   text-align: right;
   cursor: pointer;
-  border-radius: 6px;
-  line-height: 1.2;
+  border-radius: 4px;
+    line-height: 1.15;
 }
 
 .taskbar-clock:hover {
   background: rgba(255, 255, 255, 0.08);
 }
 
+.desktop.light-theme .taskbar-clock:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
 .clock-time {
   color: #fff;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
+    font-weight: 600;
 }
 
 .clock-date {
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.65);
+    font-size: 0.68rem;
+  }
+  
+  .show-desktop-sliver {
+    width: 5px;
+    height: 100%;
+    border-left: 1px solid rgba(255, 255, 255, 0.14);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  
+  .show-desktop-sliver:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+  
+  .desktop.light-theme .show-desktop-sliver {
+    border-left-color: rgba(0, 0, 0, 0.14);
+  }
+  
+  .desktop.light-theme .show-desktop-sliver:hover {
+    background: rgba(0, 0, 0, 0.08);
 }
 
 /* ---------- Launcher ---------- */
@@ -2110,5 +2476,131 @@ onUnmounted(() => {
   .grid-summary-fees {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+.color-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.theme-preview-box {
+  position: relative;
+  height: 112px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.preview-desktop-icons {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 1;
+}
+
+.preview-icon-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.85);
+}
+
+.preview-start-panel {
+  position: absolute;
+  left: 10px;
+  bottom: 26px;
+  width: 112px;
+  height: 62px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  z-index: 1;
+}
+
+.preview-start-tiles {
+  display: flex;
+  gap: 6px;
+}
+
+.preview-tile {
+  width: 36px;
+  height: 24px;
+  border-radius: 2px;
+}
+
+.preview-tile-muted {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.preview-taskbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  z-index: 1;
+}
+
+.preview-start-btn {
+  width: 14px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.preview-taskbar-pill {
+  width: 48px;
+  height: 10px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+.preview-taskbar-clock {
+  width: 26px;
+  height: 8px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.65);
+}
+
+.preset-swatch {
+  display: flex;
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  flex-shrink: 0;
+}
+
+.preset-swatch span {
+  flex: 1;
+  height: 100%;
+}
+
+.color-picker-swatch {
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: block;
+}
+
+.color-picker-swatch input[type="color"] {
+  width: 48px;
+  height: 48px;
+  margin: -6px;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  background: transparent;
 }
 </style>

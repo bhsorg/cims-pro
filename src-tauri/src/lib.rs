@@ -321,6 +321,16 @@ fn scan_desktop_dir(dir: &Path, apps: &mut Vec<InstalledApp>) {
     }
 }
 
+fn is_self_app_shortcut(name: &str, path: &str) -> bool {
+    let n = name.trim().to_lowercase();
+    let p = path.trim().to_lowercase();
+    n == "cims"
+        || n.contains("cims pro")
+        || n.contains("cims-pro")
+        || p.contains("cims pro")
+        || p.contains("cims-pro")
+}
+
 #[tauri::command]
 fn get_desktop_shortcuts() -> Vec<InstalledApp> {
     let mut apps = Vec::new();
@@ -338,6 +348,8 @@ fn get_desktop_shortcuts() -> Vec<InstalledApp> {
             scan_desktop_dir(&user_desktop, &mut apps);
         }
     }
+
+    apps.retain(|a| !is_self_app_shortcut(&a.name, &a.path));
 
     // Sort apps alphabetically by name
     apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -369,6 +381,8 @@ fn get_installed_apps() -> Vec<InstalledApp> {
                 scan_dir_recursive(&user_start_menu, &mut apps, 0);
             }
         }
+
+        apps.retain(|a| !is_self_app_shortcut(&a.name, &a.path));
 
         // Sort apps alphabetically by name
         apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -1570,15 +1584,20 @@ async fn resolve_local_lab_minutes(
     for (scope, tid_opt) in checks {
         if let Some(tid) = tid_opt {
             if tid > 0 {
-                if let Ok(Some(mins)) = sqlx::query_scalar::<_, i64>(
-                    "SELECT adjusted_minutes FROM lab_hour_adjustments WHERE target_date = DATE('now', 'localtime') AND scope_type = ? AND target_id = ? ORDER BY id DESC LIMIT 1",
+                if let Ok(rows) = sqlx::query_scalar::<_, i64>(
+                    "SELECT adjusted_minutes FROM lab_hour_adjustments WHERE target_date = DATE('now', 'localtime') AND scope_type = ? AND target_id = ?",
                 )
                 .bind(scope)
                 .bind(tid)
-                .fetch_optional(pool)
+                .fetch_all(pool)
                 .await
                 {
-                    return if mins > 0 { Some(mins) } else { None };
+                    if !rows.is_empty() {
+                        if rows.iter().any(|&m| m <= 0) {
+                            return None;
+                        }
+                        return Some(rows.iter().sum());
+                    }
                 }
             }
         }
@@ -1719,7 +1738,7 @@ async fn lookup_student(
                 let (used_today, daily_limit) = match hub_usage {
                     Some((_, hub_used, hub_limit)) => (
                         local_used.max(hub_used),
-                        hub_limit.or(local_limit),
+                        hub_limit,
                     ),
                     None => (local_used, local_limit),
                 };
@@ -2030,7 +2049,7 @@ async fn student_login(
                 let (used, limit_opt) = match hub_usage {
                     Some((_, hub_used, hub_limit)) => (
                         local_used.max(hub_used),
-                        hub_limit.or(local_limit),
+                        hub_limit,
                     ),
                     None => (local_used, local_limit),
                 };
@@ -2816,6 +2835,11 @@ async fn trigger_cims_sync(
 #[tauri::command]
 async fn enforce_topmost_lock(app_handle: tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
+    kiosk_lock::set_timer_strip_topmost(&app_handle, false);
+    if let Some(bar) = app_handle.get_webview_window("timer-bar") {
+        let _ = bar.hide();
+    }
+    kiosk_lock::set_taskbar_visible(false);
     if let Some(window) = app_handle.get_webview_window("main") {
         let _ = window.set_always_on_top(true);
         let _ = window.set_fullscreen(true);
@@ -2823,6 +2847,47 @@ async fn enforce_topmost_lock(app_handle: tauri::AppHandle) -> Result<(), String
         let _ = window.set_focus();
     }
     kiosk_lock::set_kiosk_lock(app_handle, true)
+}
+
+#[tauri::command]
+fn minimize_to_timer_strip(app_handle: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    kiosk_lock::set_taskbar_visible(true);
+    if let Some(main_win) = app_handle.get_webview_window("main") {
+        let _ = main_win.hide();
+    }
+    if let Some(bar) = app_handle.get_webview_window("timer-bar") {
+        if let Ok(Some(mon)) = bar.primary_monitor() {
+            let scale = mon.scale_factor();
+            let sw = (mon.size().width as f64 / scale) as i32;
+            let sh = (mon.size().height as f64 / scale) as i32;
+            let x = (sw - 410).max(0);
+            let y = (sh - 33).max(0);
+            let _ = bar.set_position(tauri::LogicalPosition::new(x, y));
+        }
+        let _ = bar.set_always_on_top(true);
+        let _ = bar.set_skip_taskbar(true);
+        let _ = bar.show();
+    }
+    kiosk_lock::set_timer_strip_topmost(&app_handle, true);
+    Ok(())
+}
+
+#[tauri::command]
+fn restore_from_timer_strip(app_handle: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    kiosk_lock::set_timer_strip_topmost(&app_handle, false);
+    if let Some(bar) = app_handle.get_webview_window("timer-bar") {
+        let _ = bar.hide();
+    }
+    kiosk_lock::set_taskbar_visible(false);
+    if let Some(main_win) = app_handle.get_webview_window("main") {
+        let _ = main_win.set_skip_taskbar(true);
+        let _ = main_win.set_fullscreen(true);
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -2843,9 +2908,281 @@ async fn verify_exit_password(
 }
 
 #[tauri::command]
+async fn get_tech_vocabulary(
+    db_type: Option<String>,
+    db_path: Option<String>,
+    search: Option<String>,
+    category: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+    sync_state: tauri::State<'_, sync_client::SharedSyncState>,
+) -> Result<serde_json::Value, String> {
+    let q = search.as_deref().unwrap_or("").trim().to_string();
+    let cat = category.as_deref().unwrap_or("").trim().to_string();
+    let lim = limit.unwrap_or(40).clamp(1, 100);
+    let off = offset.unwrap_or(0).max(0);
+
+    let hub_cfg = { sync_state.lock().await.config.clone() };
+    if hub_cfg.paired {
+        if let Ok(res) = sync_client::fetch_hub_vocabulary(&hub_cfg, &q, &cat, lim, off).await {
+            return Ok(res);
+        }
+    }
+
+    // Direct local SQLite fallback (e.g. Same-PC Auto Configure)
+    if db_type.as_deref() == Some("sqlite") {
+        if let Some(path) = db_path.as_deref().filter(|p| !p.trim().is_empty()) {
+            use sqlx::Row;
+            let pool = connect_sqlite(path).await?;
+            let has_table: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='tech_vocabulary'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap_or(0);
+            if has_table == 0 {
+                pool.close().await;
+                return Ok(serde_json::json!({ "total": 0, "items": [], "categories": [] }));
+            }
+
+            let like_pat = format!("%{}%", q);
+            let has_search = !q.is_empty();
+            let has_cat = !cat.is_empty() && cat != "All";
+
+            let total: i64 = match (has_search, has_cat) {
+                (false, false) => sqlx::query_scalar("SELECT COUNT(*) FROM tech_vocabulary")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap_or(0),
+                (true, false) => sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM tech_vocabulary WHERE word LIKE ? OR hindi_meaning LIKE ? OR description_en LIKE ? OR category LIKE ?",
+                )
+                .bind(&like_pat).bind(&like_pat).bind(&like_pat).bind(&like_pat)
+                .fetch_one(&pool)
+                .await
+                .unwrap_or(0),
+                (false, true) => sqlx::query_scalar("SELECT COUNT(*) FROM tech_vocabulary WHERE category = ?")
+                    .bind(&cat)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap_or(0),
+                (true, true) => sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM tech_vocabulary WHERE category = ? AND (word LIKE ? OR hindi_meaning LIKE ? OR description_en LIKE ?)",
+                )
+                .bind(&cat).bind(&like_pat).bind(&like_pat).bind(&like_pat)
+                .fetch_one(&pool)
+                .await
+                .unwrap_or(0),
+            };
+
+            let rows = match (has_search, has_cat) {
+                (false, false) => sqlx::query(
+                    "SELECT id, word, COALESCE(hindi_meaning,'') AS hindi_meaning, COALESCE(description_en,'') AS description_en, COALESCE(description_hi,'') AS description_hi, COALESCE(category,'') AS category FROM tech_vocabulary ORDER BY word ASC LIMIT ? OFFSET ?",
+                ).bind(lim).bind(off).fetch_all(&pool).await.map_err(|e| e.to_string())?,
+                (true, false) => sqlx::query(
+                    "SELECT id, word, COALESCE(hindi_meaning,'') AS hindi_meaning, COALESCE(description_en,'') AS description_en, COALESCE(description_hi,'') AS description_hi, COALESCE(category,'') AS category FROM tech_vocabulary WHERE word LIKE ? OR hindi_meaning LIKE ? OR description_en LIKE ? OR category LIKE ? ORDER BY word ASC LIMIT ? OFFSET ?",
+                ).bind(&like_pat).bind(&like_pat).bind(&like_pat).bind(&like_pat).bind(lim).bind(off).fetch_all(&pool).await.map_err(|e| e.to_string())?,
+                (false, true) => sqlx::query(
+                    "SELECT id, word, COALESCE(hindi_meaning,'') AS hindi_meaning, COALESCE(description_en,'') AS description_en, COALESCE(description_hi,'') AS description_hi, COALESCE(category,'') AS category FROM tech_vocabulary WHERE category = ? ORDER BY word ASC LIMIT ? OFFSET ?",
+                ).bind(&cat).bind(lim).bind(off).fetch_all(&pool).await.map_err(|e| e.to_string())?,
+                (true, true) => sqlx::query(
+                    "SELECT id, word, COALESCE(hindi_meaning,'') AS hindi_meaning, COALESCE(description_en,'') AS description_en, COALESCE(description_hi,'') AS description_hi, COALESCE(category,'') AS category FROM tech_vocabulary WHERE category = ? AND (word LIKE ? OR hindi_meaning LIKE ? OR description_en LIKE ?) ORDER BY word ASC LIMIT ? OFFSET ?",
+                ).bind(&cat).bind(&like_pat).bind(&like_pat).bind(&like_pat).bind(lim).bind(off).fetch_all(&pool).await.map_err(|e| e.to_string())?,
+            };
+
+            let items: Vec<serde_json::Value> = rows.into_iter().map(|r| serde_json::json!({
+                "id": r.try_get::<i64, _>("id").unwrap_or(0),
+                "word": r.try_get::<String, _>("word").unwrap_or_default(),
+                "hindi_meaning": r.try_get::<String, _>("hindi_meaning").unwrap_or_default(),
+                "description_en": r.try_get::<String, _>("description_en").unwrap_or_default(),
+                "description_hi": r.try_get::<String, _>("description_hi").unwrap_or_default(),
+                "category": r.try_get::<String, _>("category").unwrap_or_default(),
+            })).collect();
+
+            let categories: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT COALESCE(category,'') FROM tech_vocabulary WHERE COALESCE(category,'') != '' ORDER BY category ASC",
+            ).fetch_all(&pool).await.unwrap_or_default();
+
+            pool.close().await;
+            return Ok(serde_json::json!({
+                "total": total,
+                "items": items,
+                "categories": categories,
+            }));
+        }
+    }
+
+    Err("Tech Vocabulary requires IMS Hub connection or local IMS database.".to_string())
+}
+
+#[tauri::command]
+fn detect_local_ims_config() -> Result<serde_json::Value, String> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(roaming) = std::env::var_os("APPDATA") {
+        candidates.push(
+            std::path::PathBuf::from(roaming)
+                .join("com.smplus.ims-pro")
+                .join("db-config.json"),
+        );
+    }
+    if let Some(prog_data) = std::env::var_os("PROGRAMDATA") {
+        candidates.push(
+            std::path::PathBuf::from(prog_data)
+                .join("ims-pro")
+                .join("db-config.json"),
+        );
+    }
+
+    for path in candidates {
+        if !path.exists() {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let db_type = json
+            .get("db_type")
+            .and_then(|v| v.as_str())
+            .unwrap_or("sqlite")
+            .to_string();
+        let sqlite_path = json
+            .get("sqlite_path")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let mysql_url = json
+            .get("mysql_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+
+        let mut mysql_user = String::from("root");
+        let mut mysql_pass = String::new();
+        let mut mysql_host = String::from("localhost");
+        let mut mysql_port = String::from("3306");
+        let mut mysql_db = String::from("ims_pro_db");
+
+        if let Some(rest) = mysql_url.strip_prefix("mysql://") {
+            if let Some((userinfo, host_and_db)) = rest.split_once('@') {
+                if let Some((u, p)) = userinfo.split_once(':') {
+                    mysql_user = u.to_string();
+                    mysql_pass = p.to_string();
+                } else if !userinfo.is_empty() {
+                    mysql_user = userinfo.to_string();
+                }
+                if let Some((hostport, db)) = host_and_db.split_once('/') {
+                    if !db.is_empty() {
+                        mysql_db = db.split('?').next().unwrap_or(db).to_string();
+                    }
+                    if let Some((h, pt)) = hostport.split_once(':') {
+                        mysql_host = h.to_string();
+                        mysql_port = pt.to_string();
+                    } else if !hostport.is_empty() {
+                        mysql_host = hostport.to_string();
+                    }
+                }
+            }
+        }
+
+        return Ok(serde_json::json!({
+            "found": true,
+            "dbType": db_type,
+            "sqlitePath": sqlite_path,
+            "mysqlHost": mysql_host,
+            "mysqlPort": mysql_port,
+            "mysqlUser": mysql_user,
+            "mysqlPass": mysql_pass,
+            "mysqlDb": mysql_db,
+            "wsHost": "127.0.0.1",
+            "wsPort": "9001",
+            "configPath": path.to_string_lossy(),
+        }));
+    }
+
+    Ok(serde_json::json!({ "found": false }))
+}
+
+#[tauri::command]
 fn exit_cims_app(app_handle: tauri::AppHandle) {
     kiosk_lock::authorize_exit();
     app_handle.exit(0);
+}
+
+#[tauri::command]
+async fn get_desktop_highlight(
+    db_type: String,
+    db_path: String,
+    sync_state: tauri::State<'_, sync_client::SharedSyncState>,
+) -> Result<serde_json::Value, String> {
+    let hub_cfg = { sync_state.lock().await.config.clone() };
+    if let Some(hub_res) = sync_client::fetch_hub_desktop_highlight(&hub_cfg).await {
+        return Ok(hub_res);
+    }
+
+    // Offline / local fallback: return business details + hourly quote
+    let fallback_quotes = [
+        ("शिक्षा वह सबसे शक्तिशाली हथियार है जिससे आप दुनिया बदल सकते हैं।", "नेल्सन मंडेला"),
+        ("सपने वो नहीं जो हम सोते हुए देखते हैं, सपने वो हैं जो हमें सोने नहीं देते।", "डॉ. ए.पी.जे. अब्दुल कलाम"),
+        ("लगातार अभ्यास ही कौशल और सफलता की कुंजी है।", "CIMS Pro"),
+        ("The only way to do great work is to love what you do.", "Steve Jobs"),
+    ];
+    let hour_idx = {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        ((secs / 3600) as usize) % fallback_quotes.len()
+    };
+    let offline_quote = serde_json::json!({
+        "quote": fallback_quotes[hour_idx].0,
+        "author": fallback_quotes[hour_idx].1,
+        "category": "inspirational",
+    });
+
+    if db_type == "sqlite" && !db_path.trim().is_empty() {
+        let pool = connect_sqlite(&db_path).await?;
+        let biz = sqlx::query(
+            "SELECT COALESCE(bussiness_name,'') AS bussiness_name, COALESCE(address,'') AS address, \
+             COALESCE(contact_person,'') AS contact_person, COALESCE(phone,'') AS phone, \
+             COALESCE(email,'') AS email, COALESCE(center_code,'') AS center_code \
+             FROM bussiness LIMIT 1",
+        )
+        .fetch_optional(&pool)
+        .await
+        .ok()
+        .flatten();
+        pool.close().await;
+        if let Some(b) = biz {
+            use sqlx::Row;
+            return Ok(serde_json::json!({
+                "mode": "business",
+                "business": {
+                    "bussiness_name": b.try_get::<String, _>("bussiness_name").unwrap_or_default(),
+                    "address": b.try_get::<String, _>("address").unwrap_or_default(),
+                    "contact_person": b.try_get::<String, _>("contact_person").unwrap_or_default(),
+                    "phone": b.try_get::<String, _>("phone").unwrap_or_default(),
+                    "email": b.try_get::<String, _>("email").unwrap_or_default(),
+                    "center_code": b.try_get::<String, _>("center_code").unwrap_or_default(),
+                },
+                "quote": offline_quote,
+            }));
+        }
+    }
+
+    Ok(serde_json::json!({
+        "mode": "business",
+        "business": {
+            "bussiness_name": "CIMS Pro Institute",
+            "address": "",
+            "contact_person": "",
+            "phone": "",
+            "email": "",
+            "center_code": "",
+        },
+        "quote": offline_quote,
+    }))
 }
 
 #[tauri::command]
@@ -3000,6 +3337,20 @@ pub fn run() {
         .manage(sync_state)
         .setup(move |app| {
             use tauri::Manager;
+            use tauri::tray::{TrayIconBuilder, TrayIconEvent, MouseButton};
+
+            if let Some(icon) = app.default_window_icon().cloned() {
+                let _ = TrayIconBuilder::new()
+                    .icon(icon)
+                    .tooltip("CIMS Pro")
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
+                            let _ = restore_from_timer_strip(tray.app_handle().clone());
+                        }
+                    })
+                    .build(app);
+            }
+
             kiosk_lock::set_taskbar_visible(false);
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_skip_taskbar(true);
@@ -3057,6 +3408,11 @@ pub fn run() {
             get_hub_sync_status,
             trigger_cims_sync,
             enforce_topmost_lock,
+            minimize_to_timer_strip,
+            restore_from_timer_strip,
+            get_desktop_highlight,
+            detect_local_ims_config,
+            get_tech_vocabulary,
             verify_exit_password,
             exit_cims_app,
             get_student_exams,

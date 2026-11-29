@@ -6,7 +6,7 @@ export const useSystemSettingsStore = defineStore("systemSettings", () => {
   const authStore = useAuthStore();
   
   const brightness = ref(100);
-  const isDark = ref(true);
+  const isDark = ref(false);
   const desktopIconSize = ref<'small' | 'medium' | 'large'>('medium');
   const desktopSortBy = ref<'default' | 'name'>('default');
 
@@ -28,7 +28,7 @@ export const useSystemSettingsStore = defineStore("systemSettings", () => {
     } else {
       // Reset to defaults for guest or if no settings saved
       brightness.value = 100;
-      isDark.value = true;
+      isDark.value = false;
       desktopIconSize.value = 'medium';
       desktopSortBy.value = 'default';
     }

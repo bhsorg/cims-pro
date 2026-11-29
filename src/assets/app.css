@@ -1,20 +1,20 @@
 /* Blue Theme (Default) */
-.window-theme-blue {
+.window-theme-blue:not(.light-theme) {
   background-color: #004b87 !important;
 }
 
 /* Slate Gray Theme */
-.window-theme-slate {
+.window-theme-slate:not(.light-theme) {
   background-color: #2a2e33 !important;
 }
-.window-theme-slate .taskbar-container {
+.window-theme-slate:not(.light-theme) .taskbar-container {
   background-color: #17191c !important;
 }
-.window-theme-slate .start-menu-panel,
-.window-theme-slate .action-center-panel {
+.window-theme-slate:not(.light-theme) .start-menu-panel,
+.window-theme-slate:not(.light-theme) .action-center-panel {
   background-color: #1e2125 !important;
 }
-.window-theme-slate .start-sidebar {
+.window-theme-slate:not(.light-theme) .start-sidebar {
   background-color: #15171a !important;
 }
 .window-theme-slate .toggle-card.active {
@@ -38,17 +38,17 @@
 }
 
 /* Forest Green Theme */
-.window-theme-green {
+.window-theme-green:not(.light-theme) {
   background-color: #1e3f20 !important;
 }
-.window-theme-green .taskbar-container {
+.window-theme-green:not(.light-theme) .taskbar-container {
   background-color: #0f2110 !important;
 }
-.window-theme-green .start-menu-panel,
-.window-theme-green .action-center-panel {
+.window-theme-green:not(.light-theme) .start-menu-panel,
+.window-theme-green:not(.light-theme) .action-center-panel {
   background-color: #142916 !important;
 }
-.window-theme-green .start-sidebar {
+.window-theme-green:not(.light-theme) .start-sidebar {
   background-color: #0c1a0e !important;
 }
 .window-theme-green .toggle-card.active {
@@ -72,17 +72,17 @@
 }
 
 /* Sunset Orange Theme */
-.window-theme-orange {
+.window-theme-orange:not(.light-theme) {
   background-color: #8c330c !important;
 }
-.window-theme-orange .taskbar-container {
+.window-theme-orange:not(.light-theme) .taskbar-container {
   background-color: #521e06 !important;
 }
-.window-theme-orange .start-menu-panel,
-.window-theme-orange .action-center-panel {
+.window-theme-orange:not(.light-theme) .start-menu-panel,
+.window-theme-orange:not(.light-theme) .action-center-panel {
   background-color: #632408 !important;
 }
-.window-theme-orange .start-sidebar {
+.window-theme-orange:not(.light-theme) .start-sidebar {
   background-color: #401704 !important;
 }
 .window-theme-orange .toggle-card.active {
@@ -106,17 +106,17 @@
 }
 
 /* Purple Mist Theme */
-.window-theme-purple {
+.window-theme-purple:not(.light-theme) {
   background-color: #4a154b !important;
 }
-.window-theme-purple .taskbar-container {
+.window-theme-purple:not(.light-theme) .taskbar-container {
   background-color: #2b0b2c !important;
 }
-.window-theme-purple .start-menu-panel,
-.window-theme-purple .action-center-panel {
+.window-theme-purple:not(.light-theme) .start-menu-panel,
+.window-theme-purple:not(.light-theme) .action-center-panel {
   background-color: #350e36 !important;
 }
-.window-theme-purple .start-sidebar {
+.window-theme-purple:not(.light-theme) .start-sidebar {
   background-color: #210822 !important;
 }
 .window-theme-purple .toggle-card.active {
@@ -137,4 +137,165 @@
 }
 .window-theme-purple .v-progress-circular {
   color: #7b1fa2 !important;
+}
+
+/* Vector Theme: Windows Bloom */
+.window-theme-bloom:not(.light-theme) { background-color: #0a2540 !important; }
+.window-theme-bloom:not(.light-theme) .taskbar-container { background-color: #071b30 !important; }
+.window-theme-bloom:not(.light-theme) .start-menu-panel,
+.window-theme-bloom:not(.light-theme) .action-center-panel { background-color: #0c2c4d !important; }
+.window-theme-bloom:not(.light-theme) .start-sidebar { background-color: #071b30 !important; }
+.window-theme-bloom .toggle-card.active { background-color: #1d74d4 !important; }
+.window-theme-bloom .notification-item { border-left-color: #1d74d4 !important; }
+.window-theme-bloom .text-primary,
+.window-theme-bloom .v-btn.text-primary,
+.window-theme-bloom .v-icon.text-primary { color: #38bdf8 !important; }
+.window-theme-bloom.light-theme .text-primary,
+.window-theme-bloom.light-theme .v-btn.text-primary,
+.window-theme-bloom.light-theme .v-icon.text-primary { color: #1d4ed8 !important; }
+.window-theme-bloom .bg-primary,
+.window-theme-bloom .v-btn.bg-primary { background-color: #1d74d4 !important; color: #ffffff !important; }
+
+/* Vector Theme: Alpine Peaks */
+.window-theme-peaks:not(.light-theme) { background-color: #0c1e2e !important; }
+.window-theme-peaks:not(.light-theme) .taskbar-container { background-color: #081521 !important; }
+.window-theme-peaks:not(.light-theme) .start-menu-panel,
+.window-theme-peaks:not(.light-theme) .action-center-panel { background-color: #0f2538 !important; }
+.window-theme-peaks:not(.light-theme) .start-sidebar { background-color: #081521 !important; }
+.window-theme-peaks .toggle-card.active { background-color: #0284c7 !important; }
+.window-theme-peaks .notification-item { border-left-color: #0284c7 !important; }
+.window-theme-peaks .text-primary,
+.window-theme-peaks .v-btn.text-primary,
+.window-theme-peaks .v-icon.text-primary { color: #38bdf8 !important; }
+.window-theme-peaks.light-theme .text-primary,
+.window-theme-peaks.light-theme .v-btn.text-primary,
+.window-theme-peaks.light-theme .v-icon.text-primary { color: #0369a1 !important; }
+.window-theme-peaks .bg-primary,
+.window-theme-peaks .v-btn.bg-primary { background-color: #0284c7 !important; color: #ffffff !important; }
+
+/* Vector Theme: Geometric Prism */
+.window-theme-prism:not(.light-theme) { background-color: #171438 !important; }
+.window-theme-prism:not(.light-theme) .taskbar-container { background-color: #100e29 !important; }
+.window-theme-prism:not(.light-theme) .start-menu-panel,
+.window-theme-prism:not(.light-theme) .action-center-panel { background-color: #1e1a4a !important; }
+.window-theme-prism:not(.light-theme) .start-sidebar { background-color: #100e29 !important; }
+.window-theme-prism .toggle-card.active { background-color: #4f46e5 !important; }
+.window-theme-prism .notification-item { border-left-color: #4f46e5 !important; }
+.window-theme-prism .text-primary,
+.window-theme-prism .v-btn.text-primary,
+.window-theme-prism .v-icon.text-primary { color: #818cf8 !important; }
+.window-theme-prism.light-theme .text-primary,
+.window-theme-prism.light-theme .v-btn.text-primary,
+.window-theme-prism.light-theme .v-icon.text-primary { color: #4338ca !important; }
+.window-theme-prism .bg-primary,
+.window-theme-prism .v-btn.bg-primary { background-color: #4f46e5 !important; color: #ffffff !important; }
+
+/* Vector Theme: Tech Circuit */
+.window-theme-circuit:not(.light-theme) { background-color: #091e1a !important; }
+.window-theme-circuit:not(.light-theme) .taskbar-container { background-color: #061411 !important; }
+.window-theme-circuit:not(.light-theme) .start-menu-panel,
+.window-theme-circuit:not(.light-theme) .action-center-panel { background-color: #0c2923 !important; }
+.window-theme-circuit:not(.light-theme) .start-sidebar { background-color: #061411 !important; }
+.window-theme-circuit .toggle-card.active { background-color: #059669 !important; }
+.window-theme-circuit .notification-item { border-left-color: #059669 !important; }
+.window-theme-circuit .text-primary,
+.window-theme-circuit .v-btn.text-primary,
+.window-theme-circuit .v-icon.text-primary { color: #34d399 !important; }
+.window-theme-circuit.light-theme .text-primary,
+.window-theme-circuit.light-theme .v-btn.text-primary,
+.window-theme-circuit.light-theme .v-icon.text-primary { color: #047857 !important; }
+.window-theme-circuit .bg-primary,
+.window-theme-circuit .v-btn.bg-primary { background-color: #059669 !important; color: #ffffff !important; }
+
+/* Vector Theme: Warm Horizon */
+.window-theme-horizon:not(.light-theme) { background-color: #29120c !important; }
+.window-theme-horizon:not(.light-theme) .taskbar-container { background-color: #1c0c08 !important; }
+.window-theme-horizon:not(.light-theme) .start-menu-panel,
+.window-theme-horizon:not(.light-theme) .action-center-panel { background-color: #36170f !important; }
+.window-theme-horizon:not(.light-theme) .start-sidebar { background-color: #1c0c08 !important; }
+.window-theme-horizon .toggle-card.active { background-color: #ea580c !important; }
+.window-theme-horizon .notification-item { border-left-color: #ea580c !important; }
+.window-theme-horizon .text-primary,
+.window-theme-horizon .v-btn.text-primary,
+.window-theme-horizon .v-icon.text-primary { color: #fb923c !important; }
+.window-theme-horizon.light-theme .text-primary,
+.window-theme-horizon.light-theme .v-btn.text-primary,
+.window-theme-horizon.light-theme .v-icon.text-primary { color: #c2410c !important; }
+.window-theme-horizon .bg-primary,
+.window-theme-horizon .v-btn.bg-primary { background-color: #ea580c !important; color: #ffffff !important; }
+
+/* CIMS Student Vector Themes */
+.cims-theme-cyber:not(.light-theme) { background: #0d0b21 !important; }
+.cims-theme-cyber:not(.light-theme) .taskbar { background: #090717 !important; }
+.cims-theme-cyber:not(.light-theme) .launcher,
+.cims-theme-cyber:not(.light-theme) .control-hub { background: #141033 !important; }
+.cims-theme-cyber .quick-action-tile.active { background: #ec4899 !important; border-color: #ec4899 !important; }
+.cims-theme-cyber .text-primary,
+.cims-theme-cyber .v-btn.text-primary { color: #06b6d4 !important; }
+.cims-theme-cyber .bg-primary,
+.cims-theme-cyber .v-btn.bg-primary { background-color: #ec4899 !important; color: #ffffff !important; }
+
+.cims-theme-space:not(.light-theme) { background: #080d1a !important; }
+.cims-theme-space:not(.light-theme) .taskbar { background: #050912 !important; }
+.cims-theme-space:not(.light-theme) .launcher,
+.cims-theme-space:not(.light-theme) .control-hub { background: #0e162b !important; }
+.cims-theme-space .quick-action-tile.active { background: #7c3aed !important; border-color: #7c3aed !important; }
+.cims-theme-space .text-primary,
+.cims-theme-space .v-btn.text-primary { color: #38bdf8 !important; }
+.cims-theme-space .bg-primary,
+.cims-theme-space .v-btn.bg-primary { background-color: #7c3aed !important; color: #ffffff !important; }
+
+.cims-theme-code:not(.light-theme) { background: #0a1914 !important; }
+.cims-theme-code:not(.light-theme) .taskbar { background: #07120e !important; }
+.cims-theme-code:not(.light-theme) .launcher,
+.cims-theme-code:not(.light-theme) .control-hub { background: #0f241d !important; }
+.cims-theme-code .quick-action-tile.active { background: #059669 !important; border-color: #059669 !important; }
+.cims-theme-code .text-primary,
+.cims-theme-code .v-btn.text-primary { color: #10b981 !important; }
+.cims-theme-code .bg-primary,
+.cims-theme-code .v-btn.bg-primary { background-color: #059669 !important; color: #ffffff !important; }
+
+.cims-theme-campus:not(.light-theme) { background: #1b1429 !important; }
+.cims-theme-campus:not(.light-theme) .taskbar { background: #120d1c !important; }
+.cims-theme-campus:not(.light-theme) .launcher,
+.cims-theme-campus:not(.light-theme) .control-hub { background: #241a38 !important; }
+.cims-theme-campus .quick-action-tile.active { background: #d97706 !important; border-color: #d97706 !important; }
+.cims-theme-campus .text-primary,
+.cims-theme-campus .v-btn.text-primary { color: #f59e0b !important; }
+.cims-theme-campus .bg-primary,
+.cims-theme-campus .v-btn.bg-primary { background-color: #d97706 !important; color: #ffffff !important; }
+
+.cims-theme-botanic:not(.light-theme) { background: #0b221e !important; }
+.cims-theme-botanic:not(.light-theme) .taskbar { background: #071714 !important; }
+.cims-theme-botanic:not(.light-theme) .launcher,
+.cims-theme-botanic:not(.light-theme) .control-hub { background: #102e29 !important; }
+.cims-theme-botanic .quick-action-tile.active { background: #0d9488 !important; border-color: #0d9488 !important; }
+.cims-theme-botanic .text-primary,
+.cims-theme-botanic .v-btn.text-primary { color: #14b8a6 !important; }
+.cims-theme-botanic .bg-primary,
+.cims-theme-botanic .v-btn.bg-primary { background-color: #0d9488 !important; color: #ffffff !important; }
+
+.cims-theme-custom { background: var(--cims-bg-color, #0f172a) !important; }
+.cims-theme-custom .taskbar { background: var(--cims-taskbar-bg, #090d16) !important; }
+.cims-theme-custom .launcher,
+.cims-theme-custom .control-hub { background: var(--cims-panel-bg, #131c31) !important; }
+.cims-theme-custom .quick-action-tile.active { background: var(--cims-accent-color, #06b6d4) !important; border-color: var(--cims-accent-color, #06b6d4) !important; }
+.cims-theme-custom .text-primary,
+.cims-theme-custom .v-btn.text-primary { color: var(--cims-accent-color, #06b6d4) !important; }
+.cims-theme-custom .bg-primary,
+.cims-theme-custom .v-btn.bg-primary { background-color: var(--cims-accent-color, #06b6d4) !important; color: #ffffff !important; }
+
+/* Slim Login History Table */
+.slim-history-table .v-table__wrapper > table > thead > tr > th {
+  height: 28px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  white-space: nowrap;
+}
+
+.slim-history-table .v-table__wrapper > table > tbody > tr > td {
+  height: 26px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
 }

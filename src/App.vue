@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useAuthStore } from "./stores/auth";
@@ -7,18 +7,23 @@ import { useSetupStore } from "./stores/setup";
 import { useSystemSettings } from "./composables/useSystemSettings";
 import { useAppUpdater } from "./composables/useAppUpdater";
 
-// Views
+// Views (keep SplashScreen & TimerStripWidget synchronous for instant startup)
 import SplashScreen from "./views/setup/SplashScreen.vue";
-import SetupScreen from "./views/setup/SetupScreen.vue";
-import CimsLogin from "./views/cims/CimsLogin.vue";
-import CimsDesktop from "./views/cims/CimsDesktop.vue";
-import WindowsLogin from "./views/windows/WindowsLogin.vue";
-import WindowsDesktop from "./views/windows/WindowsDesktop.vue";
+import TimerStripWidget from "./components/TimerStripWidget.vue";
+const SetupScreen = defineAsyncComponent(() => import("./views/setup/SetupScreen.vue"));
+const CimsLogin = defineAsyncComponent(() => import("./views/cims/CimsLogin.vue"));
+const CimsDesktop = defineAsyncComponent(() => import("./views/cims/CimsDesktop.vue"));
+const WindowsLogin = defineAsyncComponent(() => import("./views/windows/WindowsLogin.vue"));
+const WindowsDesktop = defineAsyncComponent(() => import("./views/windows/WindowsDesktop.vue"));
 
 
 
 const authStore = useAuthStore();
 const setupStore = useSetupStore();
+
+const isTimerWidget =
+  typeof window !== "undefined" &&
+  window.location.search.includes("widget=timer");
 
 const isAuthenticated = computed(() => authStore.isAuthenticated);
 const isConfigured = computed(() => setupStore.isConfigured);
@@ -94,6 +99,7 @@ useSystemSettings();
 watch(
   [isSplashActive, isConfigured, isAuthenticated],
   ([splash, configured, authenticated]) => {
+    if (isTimerWidget) return;
     const shouldLock = !splash && configured && !authenticated;
     invoke("set_kiosk_lock", { locked: shouldLock }).catch((err) => {
       console.error("Failed to update kiosk lock:", err);
@@ -120,9 +126,12 @@ function handleLoginSuccess() {
 </script>
 
 <template>
-  <v-app :class="{ 'dev-selectable': isDevMode }">
+  <v-app :class="{ 'dev-selectable': isDevMode, 'widget-transparent': isTimerWidget }">
+    <!-- Floating Right-Side Timer Strip Widget -->
+    <TimerStripWidget v-if="isTimerWidget" />
+
     <!-- Splash Screen -->
-    <SplashScreen v-if="isSplashActive" @finished="handleSplashFinished" />
+    <SplashScreen v-else-if="isSplashActive" @finished="handleSplashFinished" />
 
     <!-- First-Time Setup Screen -->
     <SetupScreen v-else-if="!isConfigured" @setup-completed="handleSetupCompleted" />
@@ -205,5 +214,10 @@ body {
 .dev-selectable,
 .dev-selectable * {
   user-select: text !important;
+}
+
+.widget-transparent,
+.widget-transparent .v-application__wrap {
+  background: transparent !important;
 }
 </style>

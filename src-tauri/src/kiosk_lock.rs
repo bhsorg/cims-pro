@@ -5,6 +5,8 @@ static KIOSK_LOCKED: AtomicBool = AtomicBool::new(false);
 static TASKMGR_LOCKED: AtomicBool = AtomicBool::new(false);
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
+static TIMER_STRIP_ACTIVE: AtomicBool = AtomicBool::new(false);
+static TIMER_KEEPER_RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn is_exit_allowed() -> bool {
     ALLOW_EXIT.load(Ordering::SeqCst)
@@ -14,6 +16,7 @@ pub fn authorize_exit() {
     ALLOW_EXIT.store(true, Ordering::SeqCst);
     KIOSK_LOCKED.store(false, Ordering::SeqCst);
     TASKMGR_LOCKED.store(false, Ordering::SeqCst);
+    TIMER_STRIP_ACTIVE.store(false, Ordering::SeqCst);
     win_hook::stop_hook();
     set_taskbar_visible(true);
     set_task_manager_disabled(false);
@@ -72,6 +75,33 @@ mod win_hook {
         fn GetAsyncKeyState(v_key: i32) -> i16;
         fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> isize;
         fn ShowWindow(h_wnd: isize, n_cmd_show: i32) -> i32;
+        fn SetWindowPos(
+            h_wnd: isize,
+            h_wnd_insert_after: isize,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            u_flags: u32,
+        ) -> i32;
+    }
+
+    pub fn keep_window_topmost(hwnd_raw: isize) {
+        const HWND_TOPMOST: isize = -1;
+        const SWP_NOSIZE: u32 = 0x0001;
+        const SWP_NOMOVE: u32 = 0x0002;
+        const SWP_NOACTIVATE: u32 = 0x0010;
+        unsafe {
+            SetWindowPos(
+                hwnd_raw,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
     }
 
     pub fn set_task_manager_disabled(disabled: bool) {
@@ -178,6 +208,38 @@ mod win_hook {
     pub fn stop_hook() {}
     pub fn set_taskbar_visible(_visible: bool) {}
     pub fn set_task_manager_disabled(_disabled: bool) {}
+    pub fn keep_window_topmost(_hwnd_raw: isize) {}
+}
+
+pub fn set_timer_strip_topmost(app: &tauri::AppHandle, active: bool) {
+    TIMER_STRIP_ACTIVE.store(active, Ordering::SeqCst);
+    if !active {
+        return;
+    }
+    if TIMER_KEEPER_RUNNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        loop {
+            if !TIMER_STRIP_ACTIVE.load(Ordering::SeqCst) {
+                break;
+            }
+            if let Some(bar) = app_clone.get_webview_window("timer-bar") {
+                if let Ok(true) = bar.is_visible() {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = bar.hwnd() {
+                        win_hook::keep_window_topmost(hwnd.0 as isize);
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(350));
+        }
+        TIMER_KEEPER_RUNNING.store(false, Ordering::SeqCst);
+    });
 }
 
 pub fn set_taskbar_visible(visible: bool) {

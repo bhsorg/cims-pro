@@ -3,6 +3,8 @@ import { ref, computed } from "vue";
 import { useAuthStore } from "../../stores/auth";
 import { useSetupStore } from "../../stores/setup";
 import ExitPasswordDialog from "../../components/ExitPasswordDialog.vue";
+import FeeAlertDialog from "../../components/FeeAlertDialog.vue";
+import SessionCompleteDialog from "../../components/SessionCompleteDialog.vue";
 import { useClock } from "../../composables/useClock";
 import { useSystemSettings } from "../../composables/useSystemSettings";
 import { invoke } from "@tauri-apps/api/core";
@@ -370,91 +372,23 @@ function handleAccessibility() {
       @verified-setup="setupStore.isConfigured = false" />
 
     <!-- Bilingual Fee Alert Dialog -->
-    <v-dialog v-model="feeAlertDialog" max-width="500" persistent no-click-animation transition="none">
-      <v-card class="pa-4" rounded="0" color="#2b2b2b"
-        style="border: 2px solid #ff5252; color: #ffffff; font-family: sans-serif;">
-        <v-card-title class="d-flex align-center text-error pb-2"
-          style="font-size: 18px; font-weight: bold; color: #ff5252;">
-          <v-icon icon="mdi-alert" class="mr-2" color="#ff5252"></v-icon>
-          Fee Payment Alert / फीस भुगतान चेतावनी
-        </v-card-title>
-
-        <v-card-text class="pt-2 pb-4" style="font-size: 14px; line-height: 1.6; color: #ffffff;">
-          <!-- English message -->
-          <div class="mb-4">
-            <strong>English:</strong><br />
-            Dear, {{ studentFullName }} your {{ studentInfo?.payment_schedule || 'scheduled payment' }} that fess amount
-            is:
-            Rs. {{ studentInfo?.regular_fee || 0 }} is due. Kindly please pay before end due ({{
-              formatDateForView(studentInfo?.next_due_date) }}) else your practicle lab will be suspended you could not
-            continue.
-            <div class="text-right mt-2 font-weight-medium">
-              By Order,<br />{{ studentInfo?.bussiness_name || 'Administration' }}
-            </div>
-          </div>
-
-          <v-divider color="rgba(255,255,255,0.2)" class="mb-4"></v-divider>
-
-          <!-- Hindi message -->
-          <div>
-            <strong>हिंदी:</strong><br />
-            प्रिय, {{ studentFullName }} आपका {{ studentInfo?.payment_schedule || 'scheduled payment' }} जिसकी फीस राशि:
-            Rs.
-            {{ studentInfo?.regular_fee || 0 }} देय है। कृपया देय तिथि ({{ formatDateForView(studentInfo?.next_due_date)
-            }})
-            से पहले भुगतान करें अन्यथा आपका प्रैक्टिकल लैब निलंबित कर दिया जाएगा और आप जारी नहीं रख पाएंगे।
-            <div class="text-right mt-2 font-weight-medium">
-              आज्ञा से,<br />{{ studentInfo?.bussiness_name || 'प्रशासन' }}
-            </div>
-          </div>
-        </v-card-text>
-
-        <v-card-actions class="d-flex justify-space-between align-center pt-2">
-          <v-btn variant="outlined" color="#ff5252" rounded="0" prepend-icon="mdi-close"
-            style="border-radius: 0px !important;" @click="handleBack">
-            Cancel / रद्द करें
-          </v-btn>
-          <v-btn variant="flat" color="#0078d7" rounded="0" prepend-icon="mdi-check"
-            style="border-radius: 0px !important;" @click="proceedToPassword">
-            Proceed / आगे बढ़ें
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+    <FeeAlertDialog
+      :model-value="feeAlertDialog"
+      :student-name="studentFullName"
+      :payment-schedule="studentInfo?.payment_schedule"
+      :regular-fee="studentInfo?.regular_fee"
+      :due-date-formatted="formatDateForView(studentInfo?.next_due_date)"
+      :business-name="studentInfo?.bussiness_name"
+      @cancel="handleBack"
+      @proceed="proceedToPassword"
+    />
 
     <!-- Practical Session Completed Dialog -->
-    <v-dialog v-model="sessionCompleteDialog" max-width="500" persistent no-click-animation transition="none">
-      <v-card class="pa-4" rounded="0" color="#2b2b2b" style="border: 2px solid #fb8c00; color: #ffffff; font-family: sans-serif;">
-        <v-card-title class="d-flex align-center pb-2" style="font-size: 18px; font-weight: bold; color: #fb8c00;">
-          <v-icon icon="mdi-clock-alert-outline" class="mr-2" color="#fb8c00"></v-icon>
-          Practical Session Completed / प्रैक्टिकल सेशन समाप्त
-        </v-card-title>
-        <v-card-text class="pt-2 pb-4" style="font-size: 14px; line-height: 1.6; color: #ffffff;">
-          <div class="mb-4">
-            <strong>English:</strong><br />
-            Dear Student, your practical session for today has been completed. Please ensure to attend your practical on time again tomorrow. Thank you.
-            <div class="text-right mt-2 font-weight-medium">
-              By Order,<br />{{ sessionCompleteBusiness || 'Administration' }}
-            </div>
-          </div>
-          <v-divider color="rgba(255,255,255,0.2)" class="mb-4"></v-divider>
-          <div>
-            <strong>हिंदी:</strong><br />
-            प्रिय विद्यार्थी, आपका आज का प्रैक्टिकल सेशन पूरा हो गया है, पुनः कल दुबारा समय से प्रैक्टिकल सुनिश्चित करें। धन्यवाद।
-            <div class="text-right mt-2 font-weight-medium">
-              आज्ञा से,<br />{{ sessionCompleteBusiness || 'प्रशासन' }}
-            </div>
-          </div>
-        </v-card-text>
-        <v-card-actions class="d-flex justify-end pt-2">
-          <v-btn variant="flat" color="#0078d7" rounded="0" prepend-icon="mdi-check"
-            style="border-radius: 0px !important; color: #ffffff !important; font-weight: bold;"
-            @click="sessionCompleteDialog = false">
-            OK / ठीक है
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+    <SessionCompleteDialog
+      :model-value="sessionCompleteDialog"
+      :business-name="sessionCompleteBusiness"
+      @close="sessionCompleteDialog = false"
+    />
   </div>
 </template>
 

@@ -659,3 +659,61 @@ pub async fn verify_terminal_with_hub(
     }
     Ok(v.get("verified").and_then(|x| x.as_bool()).unwrap_or(false))
 }
+
+pub async fn fetch_hub_desktop_highlight(cfg: &CimsHubConfig) -> Option<Value> {
+    if cfg.hub_url.trim().is_empty() || cfg.token.trim().is_empty() {
+        return None;
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .build()
+        .ok()?;
+    let resp = client
+        .post(format!("{}/api/cims/desktop-highlight", cfg.hub_url))
+        .json(&json!({
+            "token": cfg.token,
+            "machineHash": cfg.machine_hash,
+        }))
+        .send()
+        .await
+        .ok()?;
+    let v: Value = resp.json().await.ok()?;
+    if v.get("error").is_some() {
+        return None;
+    }
+    Some(v)
+}
+
+pub async fn fetch_hub_vocabulary(
+    cfg: &CimsHubConfig,
+    search: &str,
+    category: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<Value, String> {
+    if cfg.hub_url.trim().is_empty() || cfg.token.trim().is_empty() {
+        return Err("Hub is not paired/configured for vocabulary sync.".to_string());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .post(format!("{}/api/cims/vocabulary", cfg.hub_url))
+        .json(&json!({
+            "token": cfg.token,
+            "machineHash": cfg.machine_hash,
+            "search": search,
+            "category": category,
+            "limit": limit,
+            "offset": offset,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach IMS Hub: {}", e))?;
+    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    if let Some(err) = v.get("error").and_then(|x| x.as_str()) {
+        return Err(err.to_string());
+    }
+    Ok(v)
+}

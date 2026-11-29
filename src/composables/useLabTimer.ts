@@ -1,5 +1,6 @@
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import { useAuthStore } from "../stores/auth";
 import { useSetupStore } from "../stores/setup";
 
@@ -90,9 +91,19 @@ export function useLabTimer() {
         void handleTimeExpired();
         return;
       }
+      void emit("lab:timer-tick", {
+        formatted: formattedRemaining.value || "Active",
+        remainingSeconds: remainingSeconds.value,
+      });
+
       countdownTimer = setInterval(() => {
         if (remainingSeconds.value === null) return;
         remainingSeconds.value -= 1;
+
+        void emit("lab:timer-tick", {
+          formatted: formattedRemaining.value,
+          remainingSeconds: remainingSeconds.value,
+        });
 
         if (remainingSeconds.value === 300) {
           labWarning.value = "5 minutes remaining in your daily lab session. Please save your work.";
