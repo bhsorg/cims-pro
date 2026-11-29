@@ -1,0 +1,32 @@
+name: Feature Request
+description: Suggest a new feature or improvement for CIMS Pro
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Feature Area
+      options:
+        - Hub Sync & Worker
+        - Student Lab Management
+        - Kiosk & Security
+        - Desktop UI (CIMS / Windows)
+        - Examinations
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Requirement
+      description: What problem does this solve or what do you want to achieve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Behavior
+      description: Describe how you want it to work.

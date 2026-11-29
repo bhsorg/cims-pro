@@ -1,0 +1,140 @@
+/* Blue Theme (Default) */
+.window-theme-blue {
+  background-color: #004b87 !important;
+}
+
+/* Slate Gray Theme */
+.window-theme-slate {
+  background-color: #2a2e33 !important;
+}
+.window-theme-slate .taskbar-container {
+  background-color: #17191c !important;
+}
+.window-theme-slate .start-menu-panel,
+.window-theme-slate .action-center-panel {
+  background-color: #1e2125 !important;
+}
+.window-theme-slate .start-sidebar {
+  background-color: #15171a !important;
+}
+.window-theme-slate .toggle-card.active {
+  background-color: #5a626a !important;
+}
+.window-theme-slate .notification-item {
+  border-left-color: #5a626a !important;
+}
+.window-theme-slate .text-primary,
+.window-theme-slate .v-btn.text-primary,
+.window-theme-slate .v-icon.text-primary {
+  color: #5a626a !important;
+}
+.window-theme-slate .bg-primary,
+.window-theme-slate .v-btn.bg-primary {
+  background-color: #5a626a !important;
+  color: #ffffff !important;
+}
+.window-theme-slate .v-progress-circular {
+  color: #5a626a !important;
+}
+
+/* Forest Green Theme */
+.window-theme-green {
+  background-color: #1e3f20 !important;
+}
+.window-theme-green .taskbar-container {
+  background-color: #0f2110 !important;
+}
+.window-theme-green .start-menu-panel,
+.window-theme-green .action-center-panel {
+  background-color: #142916 !important;
+}
+.window-theme-green .start-sidebar {
+  background-color: #0c1a0e !important;
+}
+.window-theme-green .toggle-card.active {
+  background-color: #2e7d32 !important;
+}
+.window-theme-green .notification-item {
+  border-left-color: #2e7d32 !important;
+}
+.window-theme-green .text-primary,
+.window-theme-green .v-btn.text-primary,
+.window-theme-green .v-icon.text-primary {
+  color: #2e7d32 !important;
+}
+.window-theme-green .bg-primary,
+.window-theme-green .v-btn.bg-primary {
+  background-color: #2e7d32 !important;
+  color: #ffffff !important;
+}
+.window-theme-green .v-progress-circular {
+  color: #2e7d32 !important;
+}
+
+/* Sunset Orange Theme */
+.window-theme-orange {
+  background-color: #8c330c !important;
+}
+.window-theme-orange .taskbar-container {
+  background-color: #521e06 !important;
+}
+.window-theme-orange .start-menu-panel,
+.window-theme-orange .action-center-panel {
+  background-color: #632408 !important;
+}
+.window-theme-orange .start-sidebar {
+  background-color: #401704 !important;
+}
+.window-theme-orange .toggle-card.active {
+  background-color: #e65100 !important;
+}
+.window-theme-orange .notification-item {
+  border-left-color: #e65100 !important;
+}
+.window-theme-orange .text-primary,
+.window-theme-orange .v-btn.text-primary,
+.window-theme-orange .v-icon.text-primary {
+  color: #e65100 !important;
+}
+.window-theme-orange .bg-primary,
+.window-theme-orange .v-btn.bg-primary {
+  background-color: #e65100 !important;
+  color: #ffffff !important;
+}
+.window-theme-orange .v-progress-circular {
+  color: #e65100 !important;
+}
+
+/* Purple Mist Theme */
+.window-theme-purple {
+  background-color: #4a154b !important;
+}
+.window-theme-purple .taskbar-container {
+  background-color: #2b0b2c !important;
+}
+.window-theme-purple .start-menu-panel,
+.window-theme-purple .action-center-panel {
+  background-color: #350e36 !important;
+}
+.window-theme-purple .start-sidebar {
+  background-color: #210822 !important;
+}
+.window-theme-purple .toggle-card.active {
+  background-color: #7b1fa2 !important;
+}
+.window-theme-purple .notification-item {
+  border-left-color: #7b1fa2 !important;
+}
+.window-theme-purple .text-primary,
+.window-theme-purple .v-btn.text-primary,
+.window-theme-purple .v-icon.text-primary {
+  color: #7b1fa2 !important;
+}
+.window-theme-purple .bg-primary,
+.window-theme-purple .v-btn.bg-primary {
+  background-color: #7b1fa2 !important;
+  color: #ffffff !important;
+}
+.window-theme-purple .v-progress-circular {
+  color: #7b1fa2 !important;
+}

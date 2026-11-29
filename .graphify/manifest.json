@@ -1,0 +1,118 @@
+{
+  "D:/tauri-app/cims-pro/src-tauri/build.rs": {
+    "mtime": 1783943786029.677,
+    "hash": "667702979da61fdc96948886b7cd7a33"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/src/lib.rs": {
+    "mtime": 1783943786060.917,
+    "hash": "f034832a24611c3fb6af05591d37dd66"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/src/main.rs": {
+    "mtime": 1783943786060.917,
+    "hash": "2b01e6bdc4c022bdf9256f9d114793ad"
+  },
+  "D:/tauri-app/cims-pro/src/App.vue": {
+    "mtime": 1783967751293.4272,
+    "hash": "ee6cc196dec0db840096eca0cb1f2b46"
+  },
+  "D:/tauri-app/cims-pro/src/LumenDesktop.vue": {
+    "mtime": 1783967581600.1472,
+    "hash": "45db83036a6634aee53e8a6ad8783b5d"
+  },
+  "D:/tauri-app/cims-pro/src/LumenLogin.vue": {
+    "mtime": 1783967573073.3127,
+    "hash": "dddfdda84d2af00ffa8f198244b5bdde"
+  },
+  "D:/tauri-app/cims-pro/src/main.ts": {
+    "mtime": 1783965122719.978,
+    "hash": "98ae4b0fcfcede8aad3b3f8f678d06bc"
+  },
+  "D:/tauri-app/cims-pro/src/stores/auth.ts": {
+    "mtime": 1783967558593.0674,
+    "hash": "85729b553767fa71bfc2cb83b397732f"
+  },
+  "D:/tauri-app/cims-pro/src/vite-env.d.ts": {
+    "mtime": 1783943786060.917,
+    "hash": "b39ed5d3ed71844ced14c1a0003796a7"
+  },
+  "D:/tauri-app/cims-pro/vite.config.ts": {
+    "mtime": 1783966129105.296,
+    "hash": "8ceea84ddd15261c1f2adc7cd5eb4feb"
+  },
+  "D:/tauri-app/cims-pro/README.md": {
+    "mtime": 1783943786060.917,
+    "hash": "478b681e4bea21830c09a58c769b47c2"
+  },
+  "D:/tauri-app/cims-pro/index.html": {
+    "mtime": 1783943786060.917,
+    "hash": "8d0c17a522ca9cf237b39c982679f78c"
+  },
+  "D:/tauri-app/cims-pro/public/tauri.svg": {
+    "mtime": 1783943786060.917,
+    "hash": "f0966ff85db99f2d00771f92d18c9e7f"
+  },
+  "D:/tauri-app/cims-pro/public/vite.svg": {
+    "mtime": 1783943786060.917,
+    "hash": "8e3a10e157f75ada21ab742c022d5430"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/128x128.png": {
+    "mtime": 1783943786029.677,
+    "hash": "fdd248e915476e6212afcb096c330992"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/128x128@2x.png": {
+    "mtime": 1783943786045.293,
+    "hash": "fd32cf41af4c52d279b92e9c61676130"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/32x32.png": {
+    "mtime": 1783943786045.293,
+    "hash": "1344a8f2569a67c695807140fb49cf10"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square107x107Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "24754965fb63f23a0fad45db0ef2554b"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square142x142Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "55d92879c6bd61fc7e79a84e1dcc51f6"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square150x150Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "6e41a89b0a2b484f3e7f1b3a5db65730"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square284x284Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "b5f57838809a4d93eed8ef656ce7c2c4"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square30x30Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "7a18f38b895070303fda351bd8ae757d"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square310x310Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "eeabbd0c2b13960e089e468c20f99e51"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square44x44Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "42c67a38757b409cec4b6eb0c25c714c"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square71x71Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "0670843e2fc39a0e53817a47b2b3399d"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/Square89x89Logo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "2bfa099bf584686f0dd98cfafb10bda3"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/StoreLogo.png": {
+    "mtime": 1783943786045.293,
+    "hash": "02859e2326344ae7c9559f1af0abba34"
+  },
+  "D:/tauri-app/cims-pro/src-tauri/icons/icon.png": {
+    "mtime": 1783943786045.293,
+    "hash": "3fa4420986811b429d7f1654da77ac3b"
+  },
+  "D:/tauri-app/cims-pro/src/assets/vue.svg": {
+    "mtime": 1783943786060.917,
+    "hash": "081c348d068770af78fcd90980521318"
+  }
+}

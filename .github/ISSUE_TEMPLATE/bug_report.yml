@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in CIMS Pro
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Hub Sync & Worker (ims-pro <-> cims-pro)
+        - Login & Fee Alert / Block
+        - Daily Lab Timer & Topmost Lock
+        - Kiosk Lock & Task Manager / Taskbar
+        - Desktop UI (CIMS / Windows)
+        - Examinations
+        - Setup Screen
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ui_mode
+    attributes:
+      label: Client UI Mode
+      options:
+        - CIMS UI
+        - Windows UI
+        - Both / N/A
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Click on '...'
+        3. See error '...'
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen?
+
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "e.g. Windows 10/11, SQLite / Hub Mode"

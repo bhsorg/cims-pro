@@ -1,0 +1,554 @@
+{
+  "nodes": [
+    {
+      "id": "src_tauri_build",
+      "label": "build.rs",
+      "file_type": "code",
+      "source_file": "src-tauri/build.rs",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_tauri_build_main",
+      "label": "main()",
+      "file_type": "code",
+      "source_file": "src-tauri/build.rs",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib",
+      "label": "lib.rs",
+      "file_type": "code",
+      "source_file": "src-tauri/src/lib.rs",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_greet",
+      "label": "greet()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/lib.rs",
+      "source_location": "L3"
+    },
+    {
+      "id": "src_lib_run",
+      "label": "run()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/lib.rs",
+      "source_location": "L8"
+    },
+    {
+      "id": "src_main",
+      "label": "main.rs",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_main_main",
+      "label": "main()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L4"
+    },
+    {
+      "id": "src_app",
+      "label": "App.vue",
+      "file_type": "code",
+      "source_file": "src/App.vue",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_app_handleloginsuccess",
+      "label": "handleLoginSuccess()",
+      "file_type": "code",
+      "source_file": "src/App.vue",
+      "source_location": "L12"
+    },
+    {
+      "id": "src_lumendesktop",
+      "label": "LumenDesktop.vue",
+      "file_type": "code",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lumendesktop_togglelauncher",
+      "label": "toggleLauncher()",
+      "file_type": "code",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L229"
+    },
+    {
+      "id": "src_lumendesktop_togglecontrolhub",
+      "label": "toggleControlHub()",
+      "file_type": "code",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L233"
+    },
+    {
+      "id": "src_lumendesktop_closeallpanels",
+      "label": "closeAllPanels()",
+      "file_type": "code",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L237"
+    },
+    {
+      "id": "src_lumendesktop_openapp",
+      "label": "openApp()",
+      "file_type": "code",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L241"
+    },
+    {
+      "id": "src_lumendesktop_signout",
+      "label": "signOut()",
+      "file_type": "code",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L245"
+    },
+    {
+      "id": "src_lumendesktop_updateclock",
+      "label": "updateClock()",
+      "file_type": "code",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L250"
+    },
+    {
+      "id": "src_lumendesktop_handlekeydown",
+      "label": "handleKeydown()",
+      "file_type": "code",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L256"
+    },
+    {
+      "id": "src_lumenlogin",
+      "label": "LumenLogin.vue",
+      "file_type": "code",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lumenlogin_updateclock",
+      "label": "updateClock()",
+      "file_type": "code",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L114"
+    },
+    {
+      "id": "src_lumenlogin_login",
+      "label": "login()",
+      "file_type": "code",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L125"
+    },
+    {
+      "id": "src_lumenlogin_handlepower",
+      "label": "handlePower()",
+      "file_type": "code",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L142"
+    },
+    {
+      "id": "src_main",
+      "label": "main.ts",
+      "file_type": "code",
+      "source_file": "src/main.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_main_app",
+      "label": "app",
+      "file_type": "code",
+      "source_file": "src/main.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "src_main_pinia",
+      "label": "pinia",
+      "file_type": "code",
+      "source_file": "src/main.ts",
+      "source_location": "L7"
+    },
+    {
+      "id": "stores_auth",
+      "label": "auth.ts",
+      "file_type": "code",
+      "source_file": "src/stores/auth.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "stores_auth_authstate",
+      "label": "AuthState",
+      "file_type": "code",
+      "source_file": "src/stores/auth.ts",
+      "source_location": "L3"
+    },
+    {
+      "id": "stores_auth_useauthstore",
+      "label": "useAuthStore",
+      "file_type": "code",
+      "source_file": "src/stores/auth.ts",
+      "source_location": "L11"
+    },
+    {
+      "id": "src_vite_env_d",
+      "label": "vite-env.d.ts",
+      "file_type": "code",
+      "source_file": "src/vite-env.d.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "vite_config",
+      "label": "vite.config.ts",
+      "file_type": "code",
+      "source_file": "vite.config.ts",
+      "source_location": "L1"
+    }
+  ],
+  "edges": [
+    {
+      "source": "src_tauri_build",
+      "target": "src_tauri_build_main",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/build.rs",
+      "source_location": "L1",
+      "weight": 1
+    },
+    {
+      "source": "src_lib",
+      "target": "src_lib_greet",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/lib.rs",
+      "source_location": "L3",
+      "weight": 1
+    },
+    {
+      "source": "src_lib",
+      "target": "src_lib_run",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/lib.rs",
+      "source_location": "L8",
+      "weight": 1
+    },
+    {
+      "source": "src_main",
+      "target": "src_main_main",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L4",
+      "weight": 1
+    },
+    {
+      "source": "src_app",
+      "target": "src_app_handleloginsuccess",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/App.vue",
+      "source_location": "L12",
+      "weight": 1
+    },
+    {
+      "source": "src_app",
+      "target": "src_app_handleloginsuccess",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/App.vue",
+      "source_location": "L10",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_togglelauncher",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L229",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_togglecontrolhub",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L233",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_closeallpanels",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L237",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_openapp",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L241",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_signout",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L245",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_updateclock",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L250",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_handlekeydown",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L256",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_togglelauncher",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L228",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_togglecontrolhub",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L233",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_closeallpanels",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L237",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_openapp",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L241",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_signout",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L245",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_updateclock",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L249",
+      "weight": 1
+    },
+    {
+      "source": "src_lumendesktop",
+      "target": "src_lumendesktop_handlekeydown",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenDesktop.vue",
+      "source_location": "L255",
+      "weight": 1
+    },
+    {
+      "source": "src_lumenlogin",
+      "target": "src_lumenlogin_updateclock",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L114",
+      "weight": 1
+    },
+    {
+      "source": "src_lumenlogin",
+      "target": "src_lumenlogin_login",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L125",
+      "weight": 1
+    },
+    {
+      "source": "src_lumenlogin",
+      "target": "src_lumenlogin_handlepower",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L142",
+      "weight": 1
+    },
+    {
+      "source": "src_lumenlogin",
+      "target": "src_lumenlogin_updateclock",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L113",
+      "weight": 1
+    },
+    {
+      "source": "src_lumenlogin",
+      "target": "src_lumenlogin_login",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L124",
+      "weight": 1
+    },
+    {
+      "source": "src_lumenlogin",
+      "target": "src_lumenlogin_handlepower",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/LumenLogin.vue",
+      "source_location": "L141",
+      "weight": 1
+    },
+    {
+      "source": "src_main",
+      "target": "vue",
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "src/main.ts",
+      "source_location": "L1",
+      "weight": 1
+    },
+    {
+      "source": "src_main",
+      "target": "src_app",
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "src/main.ts",
+      "source_location": "L2",
+      "weight": 1
+    },
+    {
+      "source": "src_main",
+      "target": "pinia",
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "src/main.ts",
+      "source_location": "L3",
+      "weight": 1
+    },
+    {
+      "source": "src_main",
+      "target": "pinia_plugin_persistedstate",
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "src/main.ts",
+      "source_location": "L4",
+      "weight": 1
+    },
+    {
+      "source": "src_main",
+      "target": "src_main_app",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/main.ts",
+      "source_location": "L6",
+      "weight": 1
+    },
+    {
+      "source": "src_main",
+      "target": "src_main_pinia",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/main.ts",
+      "source_location": "L7",
+      "weight": 1
+    },
+    {
+      "source": "stores_auth",
+      "target": "pinia",
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "src/stores/auth.ts",
+      "source_location": "L1",
+      "weight": 1
+    },
+    {
+      "source": "stores_auth",
+      "target": "stores_auth_authstate",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/stores/auth.ts",
+      "source_location": "L3",
+      "weight": 1
+    },
+    {
+      "source": "stores_auth",
+      "target": "stores_auth_useauthstore",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/stores/auth.ts",
+      "source_location": "L11",
+      "weight": 1
+    },
+    {
+      "source": "src_vite_env_d",
+      "target": "vue",
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "src/vite-env.d.ts",
+      "source_location": "L4",
+      "weight": 1
+    },
+    {
+      "source": "vite_config",
+      "target": "vite",
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "vite.config.ts",
+      "source_location": "L1",
+      "weight": 1
+    },
+    {
+      "source": "vite_config",
+      "target": "plugin_vue",
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "vite.config.ts",
+      "source_location": "L2",
+      "weight": 1
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "hyperedges": []
+}
