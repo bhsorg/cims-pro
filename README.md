@@ -4,6 +4,16 @@ CIMS Pro is a lightweight desktop client application for computer institute lab 
 
 ---
 
+## Download & Installation
+
+| Platform | Download | Notes |
+|---|---|---|
+| Windows 10 / 11 (64-bit) | [Latest Installer (EXE)](https://github.com/bhsorg/cims-pro/releases/latest/download/CIMS.Pro-x64-setup.exe) · [All Releases](https://github.com/bhsorg/cims-pro/releases) | Per-machine NSIS setup, auto-startup for all NComputing / thin client users, in-app auto-updates |
+
+**Documentation:** See the **[CIMS Pro Wiki](https://github.com/bhsorg/cims-pro/wiki)** for setup, Hub pairing, NComputing deployment, and lab time configuration.
+
+---
+
 ## Technology Stack
 
 - **Frontend:** Vue 3 (`<script setup lang="ts">`) + TypeScript (strict mode) + Vite 6
