@@ -265,7 +265,7 @@
       <TaskbarSyncIndicator :ws-status="wsStatus" :is-dark="isDark" class="mr-1" />
 
       <v-chip
-        v-if="formattedRemaining"
+        v-if="formattedRemaining && authStore.user?.role_id === 4"
         size="small"
         variant="flat"
         :color="(remainingSeconds ?? 999) <= 300 ? 'error' : 'info'"
@@ -793,6 +793,9 @@
     <!-- Student Examinations Center Component -->
     <StudentExaminations v-model="showExaminationsCenter" :default-tab="examCenterDefaultTab" />
     <TechVocabularyDialog v-model="showVocabularyDialog" />
+    <TeacherAttendanceDialog v-model="showTeacherAttendance" />
+    <TeacherAccountsDialog v-model="showTeacherAccounts" />
+    <TeacherQuestionsDialog v-model="showTeacherQuestions" />
   </div>
 </template>
 
@@ -811,6 +814,9 @@ import DesktopVectorWallpaper from '../../components/DesktopVectorWallpaper.vue'
 import DesktopHighlightCard from '../../components/DesktopHighlightCard.vue'
 import TaskbarSyncIndicator from '../../components/TaskbarSyncIndicator.vue'
 import TechVocabularyDialog from '../../components/TechVocabularyDialog.vue'
+import TeacherAttendanceDialog from '../teacher/TeacherAttendanceDialog.vue'
+import TeacherAccountsDialog from '../teacher/TeacherAccountsDialog.vue'
+import TeacherQuestionsDialog from '../teacher/TeacherQuestionsDialog.vue'
 import NotificationHistoryDialog from '../../components/NotificationHistoryDialog.vue'
 import maleAvatar from '../../assets/male.png'
 import femaleAvatar from '../../assets/female.png'
@@ -818,6 +824,9 @@ import teacherMaleAvatar from '../../assets/teacher_male.png'
 import teacherFemaleAvatar from '../../assets/teacher_female.png'
 
 const authStore = useAuthStore()
+const showTeacherAttendance = ref(false)
+const showTeacherAccounts = ref(false)
+const showTeacherQuestions = ref(false)
 const setupStore = useSetupStore()
 
 const showExaminationsCenter = ref(false)
@@ -1201,6 +1210,12 @@ async function handleShortcutClick(icon) {
     await openLoginHistoryDialog();
   } else if (icon.id === 104) {
     showVocabularyDialog.value = true;
+  } else if (icon.id === 201) {
+    showTeacherAttendance.value = true;
+  } else if (icon.id === 202) {
+    showTeacherAccounts.value = true;
+  } else if (icon.id === 203) {
+    showTeacherQuestions.value = true;
   } else if (icon.label === 'Examinations') {
     examCenterDefaultTab.value = 'exams';
     showExaminationsCenter.value = true;
@@ -1216,37 +1231,67 @@ async function handleShortcutClick(icon) {
   }
 }
 
+function buildBaseDesktopIcons() {
+  const isTeacher = authStore.user?.role_id === 2
+  const base = [
+    { id: 1, icon: 'mdi-monitor', label: 'My Device', path: 'shell:MyComputerFolder' },
+    { id: 2, icon: 'mdi-delete-outline', label: 'Trash', path: 'shell:RecycleBinFolder' },
+    { id: 3, icon: 'mdi-file-document-outline', label: 'Documents', path: 'shell:Personal' },
+    { id: 4, icon: 'mdi-cloud-outline', label: 'Cloud Drive', path: 'shell:Profile' },
+  ]
+  if (isTeacher) {
+    return [
+      ...base,
+      { id: 201, icon: 'mdi-calendar-check-outline', label: 'Attendance' },
+      { id: 202, icon: 'mdi-currency-inr', label: 'Accounts' },
+      { id: 203, icon: 'mdi-help-circle-outline', label: 'Questions' },
+      { id: 103, icon: 'mdi-history', label: 'Login History' },
+    ]
+  }
+  return [
+    ...base,
+    { id: 101, icon: 'mdi-account-box-outline', label: 'My Profile' },
+    { id: 102, icon: 'mdi-cash-register', label: 'My Fees' },
+    { id: 103, icon: 'mdi-history', label: 'Login History' },
+    { id: 104, icon: 'mdi-book-alphabet', label: 'Tech Vocabulary' },
+  ]
+}
+
 // Desktop icons
-const desktopIcons = ref([
-  { id: 1, icon: 'mdi-monitor', label: 'My Device', path: 'shell:MyComputerFolder' },
-  { id: 2, icon: 'mdi-delete-outline', label: 'Trash', path: 'shell:RecycleBinFolder' },
-  { id: 3, icon: 'mdi-file-document-outline', label: 'Documents', path: 'shell:Personal' },
-  { id: 4, icon: 'mdi-cloud-outline', label: 'Cloud Drive', path: 'shell:Profile' },
-  { id: 101, icon: 'mdi-account-box-outline', label: 'My Profile' },
-  { id: 102, icon: 'mdi-cash-register', label: 'My Fees' },
-  { id: 103, icon: 'mdi-history', label: 'Login History' },
-  { id: 104, icon: 'mdi-book-alphabet', label: 'Tech Vocabulary' }
-])
+const desktopIcons = ref(buildBaseDesktopIcons())
 
 const showVocabularyDialog = ref(false)
 
-// Pinned launcher apps matching student dashboard requirements
-const pinnedApps = ref([
-  { id: 1, name: 'My Profile', icon: 'mdi-account-box-outline' },
-  { id: 2, name: 'My Fee', icon: 'mdi-cash-register' },
-  { id: 13, name: 'Login History', icon: 'mdi-history' },
-  { id: 14, name: 'Tech Vocabulary', icon: 'mdi-book-alphabet' },
-  { id: 3, name: 'Notifications', icon: 'mdi-bell-outline' },
-  { id: 4, name: 'Examinations', icon: 'mdi-file-document-multiple-outline' },
-  { id: 5, name: 'Results', icon: 'mdi-trophy-outline' },
-  { id: 6, name: 'Settings', icon: 'mdi-cog-outline' },
-  { id: 7, name: 'Calculator', icon: 'mdi-calculator-variant-outline', path: 'calc.exe' },
-  { id: 8, name: 'Calendar', icon: 'mdi-calendar-outline', path: 'outlookcal:' },
-  { id: 9, name: 'Docs', icon: 'mdi-file-document-edit-outline', path: 'notepad.exe' },
-  { id: 10, name: 'Sheets', icon: 'mdi-table-large', path: 'excel.exe' },
-  { id: 11, name: 'Presentation', icon: 'mdi-file-presentation-box', path: 'powerpnt.exe' },
-  { id: 12, name: 'Live Lab', icon: 'mdi-monitor-screenshot' }
-])
+// Pinned launcher apps
+const pinnedApps = computed(() => {
+  const isTeacher = authStore.user?.role_id === 2
+  const roleApps = isTeacher
+    ? [
+        { id: 201, name: 'Attendance', icon: 'mdi-calendar-check-outline' },
+        { id: 202, name: 'Accounts', icon: 'mdi-currency-inr' },
+        { id: 203, name: 'Questions', icon: 'mdi-help-circle-outline' },
+        { id: 13, name: 'Login History', icon: 'mdi-history' },
+      ]
+    : [
+        { id: 1, name: 'My Profile', icon: 'mdi-account-box-outline' },
+        { id: 2, name: 'My Fee', icon: 'mdi-cash-register' },
+        { id: 13, name: 'Login History', icon: 'mdi-history' },
+        { id: 14, name: 'Tech Vocabulary', icon: 'mdi-book-alphabet' },
+        { id: 4, name: 'Examinations', icon: 'mdi-file-document-multiple-outline' },
+        { id: 5, name: 'Results', icon: 'mdi-trophy-outline' },
+      ]
+  return [
+    ...roleApps,
+    { id: 3, name: 'Notifications', icon: 'mdi-bell-outline' },
+    { id: 6, name: 'Settings', icon: 'mdi-cog-outline' },
+    { id: 7, name: 'Calculator', icon: 'mdi-calculator-variant-outline', path: 'calc.exe' },
+    { id: 8, name: 'Calendar', icon: 'mdi-calendar-outline', path: 'outlookcal:' },
+    { id: 9, name: 'Docs', icon: 'mdi-file-document-edit-outline', path: 'notepad.exe' },
+    { id: 10, name: 'Sheets', icon: 'mdi-table-large', path: 'excel.exe' },
+    { id: 11, name: 'Presentation', icon: 'mdi-file-presentation-box', path: 'powerpnt.exe' },
+    { id: 12, name: 'Live Lab', icon: 'mdi-monitor-screenshot' }
+  ]
+})
 
 const taskbarApps = ref([
   { id: 1, name: 'Files', icon: 'mdi-folder-outline' },
@@ -1553,6 +1598,12 @@ async function openApp(app) {
     await openProfileDialog()
   } else if (app.name === 'My Fee') {
     await openFeesDialog()
+  } else if (app.name === 'Attendance') {
+    showTeacherAttendance.value = true
+  } else if (app.name === 'Accounts') {
+    showTeacherAccounts.value = true
+  } else if (app.name === 'Questions') {
+    showTeacherQuestions.value = true
   } else if (app.name === 'Login History') {
     await openLoginHistoryDialog()
   } else if (app.name === 'Tech Vocabulary') {

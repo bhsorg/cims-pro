@@ -13,7 +13,9 @@ export function useLabTimer() {
   const setupStore = useSetupStore();
 
   const remainingSeconds = ref<number | null>(
-    authStore.user?.remaining_lab_seconds ?? null
+    authStore.user?.role_id === 4
+      ? (authStore.user?.remaining_lab_seconds ?? null)
+      : null
   );
   const labWarning = ref<string>("");
 
@@ -86,7 +88,16 @@ export function useLabTimer() {
       heartbeatTimer = setInterval(sendHeartbeat, 60_000);
     }
 
-    if (remainingSeconds.value !== null && authStore.user?.role_id === 4) {
+    if (authStore.user?.role_id !== 4) {
+      void emit("lab:timer-tick", {
+        formatted: "",
+        remainingSeconds: null,
+        showTimer: false,
+      });
+      return;
+    }
+
+    if (remainingSeconds.value !== null) {
       if (remainingSeconds.value <= 0) {
         void handleTimeExpired();
         return;
@@ -94,6 +105,7 @@ export function useLabTimer() {
       void emit("lab:timer-tick", {
         formatted: formattedRemaining.value || "Active",
         remainingSeconds: remainingSeconds.value,
+        showTimer: true,
       });
 
       countdownTimer = setInterval(() => {
@@ -103,6 +115,7 @@ export function useLabTimer() {
         void emit("lab:timer-tick", {
           formatted: formattedRemaining.value,
           remainingSeconds: remainingSeconds.value,
+          showTimer: true,
         });
 
         if (remainingSeconds.value === 300) {

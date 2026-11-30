@@ -185,7 +185,7 @@ function getDaysDiff(dueDateStr: string): number {
 
 async function handleLookup() {
   if (!loginId.value.trim()) {
-    loginError.value = "Please enter your Login ID";
+    loginError.value = "Please enter your Roll No.";
     return;
   }
   loginError.value = "";
@@ -325,9 +325,9 @@ function handlePower() {
           <span class="brand-name font-weight-bold">CIMS Pro OS</span>
         </div>
 
-        <!-- Step 1: Login ID Input -->
+        <!-- Step 1: Roll No. Input -->
         <v-card v-if="loginStep === 'id'" width="320px" color="transparent" flat class="pa-2 d-flex flex-column gap-3">
-          <v-text-field v-model="loginId" placeholder="Student Login ID" variant="solo" density="compact"
+          <v-text-field v-model="loginId" placeholder="Roll No." variant="solo" density="compact"
             class="custom-input" prepend-inner-icon="mdi-account" hide-details="auto" autofocus :disabled="lookingUp"
             @keydown.enter="handleLookup" />
 
@@ -370,7 +370,7 @@ function handlePower() {
         </v-card>
 
         <div class="signin-hint mt-4">
-          {{ loginStep === 'id' ? 'Enter your Login ID to continue' : 'Press Enter to sign in' }}
+          {{ loginStep === 'id' ? 'Enter your Roll No. to continue' : 'Press Enter to sign in' }}
         </div>
       </div>
     </div>
@@ -474,6 +474,9 @@ function handlePower() {
 
 .custom-input :deep(input) {
   color: #fff;
+  caret-color: #ffffff !important;
+  user-select: text !important;
+  cursor: text !important;
 }
 
 .custom-input :deep(.v-icon) {
@@ -601,6 +604,9 @@ function handlePower() {
 
 .login-screen.light-theme .custom-input :deep(input) {
   color: #1a1a1a !important;
+  caret-color: #1a1a1a !important;
+  user-select: text !important;
+  cursor: text !important;
 }
 
 .login-screen.light-theme .custom-input :deep(.v-icon) {

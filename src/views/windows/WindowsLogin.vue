@@ -185,7 +185,7 @@ function getDaysDiff(dueDateStr: string): number {
 
 async function handleLookup() {
   if (!loginId.value.trim()) {
-    loginError.value = "Please enter your Login ID";
+    loginError.value = "Please enter your Roll No.";
     return;
   }
   loginError.value = "";
@@ -300,7 +300,7 @@ function handleAccessibility() {
         <div class="username-display mb-6">Sign in</div>
 
         <div class="login-id-form-row">
-          <v-text-field v-model="loginId" placeholder="Student Login ID" variant="solo" density="comfortable"
+          <v-text-field v-model="loginId" placeholder="Roll No." variant="solo" density="comfortable"
             hide-details autofocus single-line class="login-id-text-field" bg-color="#2a2a2a" color="#ffffff"
             prepend-inner-icon="mdi-account" :disabled="lookingUp" @keydown.enter="handleLookup" />
           <v-btn icon class="login-action-btn" :loading="lookingUp" aria-label="Next" color="#0078d7" variant="flat"
@@ -314,7 +314,7 @@ function handleAccessibility() {
           {{ loginError }}
         </div>
 
-        <div class="signin-hint-text mt-3" v-if="!loginError">Enter your Login ID to continue</div>
+        <div class="signin-hint-text mt-3" v-if="!loginError">Enter your Roll No. to continue</div>
       </template>
 
       <!-- Step 2: Show student avatar + name, password entry -->
@@ -480,13 +480,18 @@ function handleAccessibility() {
 
 .login-id-text-field :deep(.v-field--focused),
 .password-text-field :deep(.v-field--focused) {
-  border-color: #ffffff !important;
+  border: 2px solid #38bdf8 !important;
+  outline: 2px solid rgba(56, 189, 248, 0.45) !important;
+  outline-offset: 0px;
   box-shadow: none !important;
 }
 
 .login-id-text-field :deep(input),
 .password-text-field :deep(input) {
   color: #ffffff !important;
+  caret-color: #ffffff !important;
+  user-select: text !important;
+  cursor: text !important;
   font-size: 15px;
 }
 
@@ -504,6 +509,13 @@ function handleAccessibility() {
 .login-action-btn:hover {
   border-color: #ffffff !important;
   background-color: #1a85e0 !important;
+}
+
+.login-action-btn:focus-visible,
+.back-link-btn:focus-visible,
+.action-icon-btn:focus-visible {
+  outline: 2px solid #38bdf8 !important;
+  outline-offset: 2px;
 }
 
 .signin-hint-text {

@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 const formatted = ref("--:--");
 const remainingSeconds = ref<number | null>(null);
+const showTimer = ref(false);
 let unlistenTick: UnlistenFn | null = null;
 
 function onStripMouseDown(event: MouseEvent) {
@@ -28,11 +29,14 @@ async function restoreMain() {
 onMounted(async () => {
   document.documentElement.style.backgroundColor = "transparent";
   document.body.style.backgroundColor = "transparent";
-  unlistenTick = await listen<{ formatted: string; remainingSeconds: number | null }>(
+  unlistenTick = await listen<{ formatted: string; remainingSeconds: number | null; showTimer?: boolean }>(
     "lab:timer-tick",
     (event) => {
       formatted.value = event.payload.formatted || "--:--";
       remainingSeconds.value = event.payload.remainingSeconds;
+      showTimer.value =
+        event.payload.showTimer ??
+        (event.payload.remainingSeconds !== null && Boolean(event.payload.formatted));
     }
   );
 });
@@ -45,11 +49,11 @@ onUnmounted(() => {
 <template>
   <div
     class="timer-strip"
-    :class="{ 'timer-warning': remainingSeconds !== null && remainingSeconds <= 300 }"
+    :class="{ 'timer-warning': showTimer && remainingSeconds !== null && remainingSeconds <= 300 }"
     data-tauri-drag-region
     @mousedown="onStripMouseDown"
   >
-    <div class="strip-left" data-tauri-drag-region>
+    <div v-if="showTimer" class="strip-left" data-tauri-drag-region>
       <v-icon
         size="13"
         data-tauri-drag-region

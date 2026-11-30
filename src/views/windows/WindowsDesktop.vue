@@ -8,6 +8,9 @@ import DesktopVectorWallpaper, { type VectorPattern } from "../../components/Des
 import DesktopHighlightCard from "../../components/DesktopHighlightCard.vue";
 import TaskbarSyncIndicator from "../../components/TaskbarSyncIndicator.vue";
 import TechVocabularyDialog from "../../components/TechVocabularyDialog.vue";
+import TeacherAttendanceDialog from "../teacher/TeacherAttendanceDialog.vue";
+import TeacherAccountsDialog from "../teacher/TeacherAccountsDialog.vue";
+import TeacherQuestionsDialog from "../teacher/TeacherQuestionsDialog.vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useMonitoring } from "../../composables/useMonitoring";
 import { useLabTimer } from "../../composables/useLabTimer";
@@ -16,6 +19,9 @@ import TeacherScreen from "../cims/TeacherScreen.vue";
 import StudentExaminations from "../cims/StudentExaminations.vue";
 
 const authStore = useAuthStore();
+const showTeacherAttendance = ref(false);
+const showTeacherAccounts = ref(false);
+const showTeacherQuestions = ref(false);
 const setupStore = useSetupStore();
 
 import maleAvatar from "../../assets/male.png";
@@ -76,19 +82,36 @@ interface Shortcut {
   iconUrl?: string;
 }
 
-const desktopShortcuts = ref<Shortcut[]>([
-  { id: 1, label: "This PC", icon: "mdi-monitor", color: "#ffffff", path: "shell:MyComputerFolder" },
-  { id: 2, label: "Recycle Bin", icon: "mdi-delete-outline", color: "#ffffff", path: "shell:RecycleBinFolder" },
-  { id: 3, label: "Microsoft Edge", icon: "mdi-compass-outline", color: "#0078d7", path: "https://www.microsoft.com/edge" },
-  { id: 4, label: "File Explorer", icon: "mdi-folder-outline", color: "#ffb900", path: "shell:Personal" },
-  { id: 5, label: "Control Panel", icon: "mdi-cog-outline", color: "#ffffff", path: "shell:ControlPanelFolder" },
-  { id: 6, label: "Word", icon: "mdi-file-word-outline", color: "#2b579a", path: "winword.exe" },
-  { id: 7, label: "Excel", icon: "mdi-file-excel-outline", color: "#107c41", path: "excel.exe" },
-  { id: 101, label: "My Profile", icon: "mdi-account-box-outline", color: "#ffffff" },
-  { id: 102, label: "My Fees", icon: "mdi-cash-register", color: "#ffffff" },
-  { id: 103, label: "Login History", icon: "mdi-history", color: "#ffffff" },
-  { id: 104, label: "Tech Vocabulary", icon: "mdi-book-alphabet", color: "#ffffff" }
-]);
+function buildBaseShortcuts(): Shortcut[] {
+  const isTeacher = authStore.user?.role_id === 2;
+  const base: Shortcut[] = [
+    { id: 1, label: "This PC", icon: "mdi-monitor", color: "#ffffff", path: "shell:MyComputerFolder" },
+    { id: 2, label: "Recycle Bin", icon: "mdi-delete-outline", color: "#ffffff", path: "shell:RecycleBinFolder" },
+    { id: 3, label: "Microsoft Edge", icon: "mdi-compass-outline", color: "#0078d7", path: "https://www.microsoft.com/edge" },
+    { id: 4, label: "File Explorer", icon: "mdi-folder-outline", color: "#ffb900", path: "shell:Personal" },
+    { id: 5, label: "Control Panel", icon: "mdi-cog-outline", color: "#ffffff", path: "shell:ControlPanelFolder" },
+    { id: 6, label: "Word", icon: "mdi-file-word-outline", color: "#2b579a", path: "winword.exe" },
+    { id: 7, label: "Excel", icon: "mdi-file-excel-outline", color: "#107c41", path: "excel.exe" },
+  ];
+  if (isTeacher) {
+    return [
+      ...base,
+      { id: 201, label: "Attendance", icon: "mdi-calendar-check-outline", color: "#38bdf8" },
+      { id: 202, label: "Accounts", icon: "mdi-currency-inr", color: "#4ade80" },
+      { id: 203, label: "Questions", icon: "mdi-help-circle-outline", color: "#fbbf24" },
+      { id: 103, label: "Login History", icon: "mdi-history", color: "#ffffff" },
+    ];
+  }
+  return [
+    ...base,
+    { id: 101, label: "My Profile", icon: "mdi-account-box-outline", color: "#ffffff" },
+    { id: 102, label: "My Fees", icon: "mdi-cash-register", color: "#ffffff" },
+    { id: 103, label: "Login History", icon: "mdi-history", color: "#ffffff" },
+    { id: 104, label: "Tech Vocabulary", icon: "mdi-book-alphabet", color: "#ffffff" },
+  ];
+}
+
+const desktopShortcuts = ref<Shortcut[]>(buildBaseShortcuts());
 
 // Context menu state
 const contextMenu = ref({
@@ -158,19 +181,7 @@ async function handleRefresh() {
   contextMenu.value.show = false;
 
   try {
-    desktopShortcuts.value = [
-      { id: 1, label: "This PC", icon: "mdi-monitor", color: "#ffffff", path: "shell:MyComputerFolder" },
-      { id: 2, label: "Recycle Bin", icon: "mdi-delete-outline", color: "#ffffff", path: "shell:RecycleBinFolder" },
-      { id: 3, label: "Microsoft Edge", icon: "mdi-compass-outline", color: "#0078d7", path: "https://www.microsoft.com/edge" },
-      { id: 4, label: "File Explorer", icon: "mdi-folder-outline", color: "#ffb900", path: "shell:Personal" },
-      { id: 5, label: "Control Panel", icon: "mdi-cog-outline", color: "#ffffff", path: "shell:ControlPanelFolder" },
-      { id: 6, label: "Word", icon: "mdi-file-word-outline", color: "#2b579a", path: "winword.exe" },
-      { id: 7, label: "Excel", icon: "mdi-file-excel-outline", color: "#107c41", path: "excel.exe" },
-      { id: 101, label: "My Profile", icon: "mdi-account-box-outline", color: "#ffffff" },
-      { id: 102, label: "My Fees", icon: "mdi-cash-register", color: "#ffffff" },
-      { id: 103, label: "Login History", icon: "mdi-history", color: "#ffffff" },
-      { id: 104, label: "Tech Vocabulary", icon: "mdi-book-alphabet", color: "#ffffff" }
-    ];
+    desktopShortcuts.value = buildBaseShortcuts();
     const shortcuts: any = await invoke('get_desktop_shortcuts');
     let idCounter = 10;
     for (const shortcut of shortcuts) {
@@ -686,8 +697,8 @@ async function handleChangePassword() {
     changePasswordError.value = "Please enter a new password";
     return;
   }
-  if (newPassword.value.length < 4) {
-    changePasswordError.value = "New password must be at least 4 characters";
+  if (newPassword.value.length < 2) {
+    changePasswordError.value = "New password must be at least 2 characters";
     return;
   }
   if (newPassword.value !== confirmPassword.value) {
@@ -778,6 +789,12 @@ async function handleShortcutClick(shortcut: Shortcut) {
     await openHistoryDialog();
   } else if (shortcut.id === 104) {
     showVocabularyDialog.value = true;
+  } else if (shortcut.id === 201) {
+    showTeacherAttendance.value = true;
+  } else if (shortcut.id === 202) {
+    showTeacherAccounts.value = true;
+  } else if (shortcut.id === 203) {
+    showTeacherQuestions.value = true;
   } else if (shortcut.label === "Examinations") {
     examCenterDefaultTab.value = "exams";
     showExaminationsCenter.value = true;
@@ -805,6 +822,12 @@ async function handleAppClick(app: any) {
     await openProfileDialog();
   } else if (name === "My Fee") {
     await openFeesDialog();
+  } else if (name === "Attendance") {
+    showTeacherAttendance.value = true;
+  } else if (name === "Accounts") {
+    showTeacherAccounts.value = true;
+  } else if (name === "Questions") {
+    showTeacherQuestions.value = true;
   } else if (name === "Login History") {
     await openHistoryDialog();
   } else if (name === "Tech Vocabulary") {
@@ -1302,7 +1325,7 @@ onUnmounted(() => {
         <!-- Lab Time Remaining -->
         <TaskbarSyncIndicator :ws-status="wsStatus" :is-dark="isDark" class="mr-2" />
         <v-chip
-          v-if="formattedRemaining"
+          v-if="formattedRemaining && authStore.user?.role_id === 4"
           size="small"
           variant="flat"
           :color="(remainingSeconds ?? 999) <= 300 ? 'error' : 'info'"
@@ -1873,6 +1896,9 @@ onUnmounted(() => {
     <!-- Student Examinations Center Component -->
     <StudentExaminations v-model="showExaminationsCenter" :default-tab="examCenterDefaultTab" />
     <TechVocabularyDialog v-model="showVocabularyDialog" />
+    <TeacherAttendanceDialog v-model="showTeacherAttendance" />
+    <TeacherAccountsDialog v-model="showTeacherAccounts" />
+    <TeacherQuestionsDialog v-model="showTeacherQuestions" />
   </div>
 </template>
 
@@ -2066,6 +2092,18 @@ onUnmounted(() => {
 .desktop-icon-cell:hover {
   background-color: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.2);
+}
+
+.desktop-icon-cell:focus,
+.desktop-icon-cell:focus-visible {
+  background-color: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  outline: 1px solid #38bdf8;
+}
+
+.taskbar-item:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: -2px;
 }
 
 .icon-label {

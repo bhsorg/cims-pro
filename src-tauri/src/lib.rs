@@ -11,6 +11,8 @@ mod examinations;
 use examinations::*;
 mod kiosk_lock;
 mod sync_client;
+mod teacher_manage;
+use teacher_manage::*;
 
 
 #[derive(Serialize, Clone)]
@@ -734,6 +736,20 @@ pub(crate) async fn ensure_cims_sqlite_schema(pool: &sqlx::SqlitePool) -> Result
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             modified_at TEXT DEFAULT CURRENT_TIMESTAMP
         )",
+        "CREATE TABLE IF NOT EXISTS institute_attendance (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id INTEGER NOT NULL,
+            course_id INTEGER,
+            theory_id INTEGER,
+            practical_id INTEGER,
+            date TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Present',
+            remarks TEXT,
+            marked_by INTEGER NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(student_id, course_id, theory_id, practical_id, date)
+        )",
         "CREATE TABLE IF NOT EXISTS client_pcs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             pc_name TEXT NOT NULL,
@@ -990,6 +1006,10 @@ struct SystemInfo {
     pc_name: String,
     ip_address: String,
     logged_user: String,
+    session_name: String,
+    client_name: String,
+    is_thin_session: bool,
+    suggested_pc_name: String,
 }
 
 #[tauri::command]
@@ -1002,6 +1022,28 @@ fn get_system_info() -> SystemInfo {
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_else(|_| "Unknown-User".to_string());
 
+    let session_name = std::env::var("SESSIONNAME")
+        .unwrap_or_else(|_| "Console".to_string());
+
+    let client_name = std::env::var("CLIENTNAME")
+        .unwrap_or_default();
+
+    let is_remote_session = !session_name.trim().is_empty()
+        && !session_name.trim().eq_ignore_ascii_case("console");
+    let has_distinct_client = !client_name.trim().is_empty()
+        && !client_name.trim().eq_ignore_ascii_case(pc_name.trim());
+    let is_thin_session = is_remote_session || has_distinct_client;
+
+    let suggested_pc_name = if is_thin_session {
+        if has_distinct_client {
+            client_name.trim().to_string()
+        } else {
+            format!("{}-{}", pc_name.trim(), logged_user.trim())
+        }
+    } else {
+        pc_name.clone()
+    };
+
     let ip_address = std::net::UdpSocket::bind("0.0.0.0:0")
         .and_then(|socket| {
             socket.connect("8.8.8.8:80")?;
@@ -1010,7 +1052,15 @@ fn get_system_info() -> SystemInfo {
         .map(|addr| addr.ip().to_string())
         .unwrap_or_else(|_| "127.0.0.1".to_string());
 
-    SystemInfo { pc_name, ip_address, logged_user }
+    SystemInfo {
+        pc_name,
+        ip_address,
+        logged_user,
+        session_name,
+        client_name,
+        is_thin_session,
+        suggested_pc_name,
+    }
 }
 
 // ─── Monitoring commands ────────────────────────────────────────────
@@ -1633,6 +1683,120 @@ async fn queue_login_history_row(
     }
 }
 
+fn active_session_error(pc_name: &str) -> String {
+    let pc = pc_name.trim();
+    let label = if pc.is_empty() { "another PC" } else { pc };
+    format!(
+        "You are already logged in on another PC ({}). Please logout there first.",
+        label
+    )
+}
+
+fn format_terminal_label(pc: &str, pc_user: &str) -> String {
+    let p = pc.trim();
+    let u = pc_user.trim();
+    match (p.is_empty(), u.is_empty()) {
+        (false, false) => format!("{} ({})", p, u),
+        (false, true) => p.to_string(),
+        (true, false) => u.to_string(),
+        (true, true) => "another PC".to_string(),
+    }
+}
+
+async fn check_active_session_sqlite(
+    pool: &sqlx::SqlitePool,
+    user_id: i64,
+    current_pc: &str,
+    current_pc_user: &str,
+) -> Option<String> {
+    use sqlx::Row;
+    let row = sqlx::query(
+        "SELECT pc_name, pc_user_name FROM login_history
+         WHERE user_id = ? AND logout_at IS NULL
+           AND (COALESCE(pc_name, '') != ? OR COALESCE(pc_user_name, '') != ?)
+           AND COALESCE(modified_at, login_at) >= datetime('now', '-3 minutes')
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(current_pc)
+    .bind(current_pc_user)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    row.map(|r| {
+        let p = r.try_get::<Option<String>, _>("pc_name").ok().flatten().unwrap_or_default();
+        let u = r.try_get::<Option<String>, _>("pc_user_name").ok().flatten().unwrap_or_default();
+        format_terminal_label(&p, &u)
+    })
+}
+
+async fn check_active_session_mysql(
+    pool: &sqlx::MySqlPool,
+    user_id: i64,
+    current_pc: &str,
+    current_pc_user: &str,
+) -> Option<String> {
+    use sqlx::Row;
+    let row = sqlx::query(
+        "SELECT pc_name, pc_user_name FROM login_history
+         WHERE user_id = ? AND logout_at IS NULL
+           AND (COALESCE(pc_name, '') != ? OR COALESCE(pc_user_name, '') != ?)
+           AND COALESCE(modified_at, login_at) >= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(current_pc)
+    .bind(current_pc_user)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    row.map(|r| {
+        let p = r.try_get::<Option<String>, _>("pc_name").ok().flatten().unwrap_or_default();
+        let u = r.try_get::<Option<String>, _>("pc_user_name").ok().flatten().unwrap_or_default();
+        format_terminal_label(&p, &u)
+    })
+}
+
+async fn close_same_pc_open_sessions_sqlite(
+    pool: &sqlx::SqlitePool,
+    user_id: i64,
+    current_pc: &str,
+    current_pc_user: &str,
+) {
+    let _ = sqlx::query(
+        "UPDATE login_history
+         SET logout_at = COALESCE(modified_at, datetime('now')),
+             modified_at = datetime('now')
+         WHERE user_id = ? AND COALESCE(pc_name, '') = ? AND COALESCE(pc_user_name, '') = ? AND logout_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(current_pc)
+    .bind(current_pc_user)
+    .execute(pool)
+    .await;
+}
+
+async fn close_same_pc_open_sessions_mysql(
+    pool: &sqlx::MySqlPool,
+    user_id: i64,
+    current_pc: &str,
+    current_pc_user: &str,
+) {
+    let _ = sqlx::query(
+        "UPDATE login_history
+         SET logout_at = COALESCE(modified_at, NOW()),
+             modified_at = NOW()
+         WHERE user_id = ? AND COALESCE(pc_name, '') = ? AND COALESCE(pc_user_name, '') = ? AND logout_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(current_pc)
+    .bind(current_pc_user)
+    .execute(pool)
+    .await;
+}
+
 #[tauri::command]
 async fn lookup_student(
     db_type: String,
@@ -1731,17 +1895,30 @@ async fn lookup_student(
                     .await
                     .ok()
                     .flatten();
+                let current_pc = std::env::var("COMPUTERNAME").unwrap_or_default();
+                let current_pc_user = std::env::var("USERNAME").unwrap_or_default();
+                let local_active_pc = check_active_session_sqlite(&pool, user_id_val, &current_pc, &current_pc_user).await;
                 pool.close().await;
 
                 let hub_cfg = { sync_state.lock().await.config.clone() };
-                let hub_usage = sync_client::fetch_hub_usage_today(&hub_cfg, user_id_val).await;
-                let (used_today, daily_limit) = match hub_usage {
-                    Some((_, hub_used, hub_limit)) => (
+                let hub_usage = sync_client::fetch_hub_usage_today(
+                    &hub_cfg,
+                    user_id_val,
+                    Some(current_pc.as_str()),
+                    Some(current_pc_user.as_str()),
+                ).await;
+                let (used_today, daily_limit, active_pc) = match hub_usage {
+                    Some((_, hub_used, hub_limit, hub_active_pc)) => (
                         local_used.max(hub_used),
                         hub_limit,
+                        hub_active_pc.or(local_active_pc),
                     ),
-                    None => (local_used, local_limit),
+                    None => (local_used, local_limit, local_active_pc),
                 };
+
+                if let Some(ref other_pc) = active_pc {
+                    return Err(active_session_error(other_pc));
+                }
 
                 if let Some(limit) = daily_limit {
                     if used_today >= limit {
@@ -1812,6 +1989,7 @@ async fn lookup_student(
                 }))
             }
         } else {
+            pool.close().await;
             Err("Student not found with this Login ID".to_string())
         }
     } else {
@@ -1823,7 +2001,6 @@ async fn lookup_student(
             .fetch_optional(&pool)
             .await
             .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
 
         if let Some(r) = row {
             use sqlx::Row;
@@ -1834,6 +2011,7 @@ async fn lookup_student(
                 .unwrap_or(0);
 
             if level != 2 && level != 4 {
+                pool.close().await;
                 return Err("Login not allowed here. Only Students and Teachers are allowed.".to_string());
             }
 
@@ -1844,6 +2022,7 @@ async fn lookup_student(
                 .unwrap_or(1);
 
             if status_val != 1 {
+                pool.close().await;
                 return Err("Your account has been suspended.".to_string());
             }
 
@@ -1869,6 +2048,7 @@ async fn lookup_student(
                     if let Some(due_days) = parse_date_to_days_since_epoch(due_str) {
                         let current_days = get_current_days_since_epoch();
                         if due_days - current_days < 0 {
+                            pool.close().await;
                             return Err("Your account has been suspended due to unpaid fees. Please contact administration.".to_string());
                         }
                     }
@@ -1877,6 +2057,14 @@ async fn lookup_student(
                 let user_id_val = r.try_get::<i64, _>("user_id")
                     .or_else(|_| r.try_get::<i32, _>("user_id").map(|v| v as i64))
                     .unwrap_or(0);
+
+                let current_pc = std::env::var("COMPUTERNAME").unwrap_or_default();
+                let current_pc_user = std::env::var("USERNAME").unwrap_or_default();
+                let active_pc = check_active_session_mysql(&pool, user_id_val, &current_pc, &current_pc_user).await;
+                pool.close().await;
+                if let Some(ref other_pc) = active_pc {
+                    return Err(active_session_error(other_pc));
+                }
 
                 let student_id_val = s_id.unwrap_or(user_id_val);
                 let student_code_val = s_code.unwrap_or_else(|| login_id.clone());
@@ -1900,6 +2088,7 @@ async fn lookup_student(
                     "payment_schedule": payment_schedule
                 }))
             } else {
+                pool.close().await;
                 let u_id = r.try_get::<i64, _>("user_id")
                     .or_else(|_| r.try_get::<i32, _>("user_id").map(|v| v as i64))
                     .unwrap_or(0);
@@ -1933,6 +2122,7 @@ async fn lookup_student(
                 }))
             }
         } else {
+            pool.close().await;
             Err("Student not found with this Login ID".to_string())
         }
     }
@@ -2044,15 +2234,28 @@ async fn student_login(
                     lab_hour.as_deref(),
                 ).await;
                 let local_used = get_local_used_minutes_today(&pool, user_id_val).await;
+                let current_pc = detected_pc_name.as_deref().unwrap_or("");
+                let current_pc_user = detected_pc_user.as_deref().unwrap_or("");
+                let local_active_pc = check_active_session_sqlite(&pool, user_id_val, current_pc, current_pc_user).await;
                 let hub_cfg = { sync_state.lock().await.config.clone() };
-                let hub_usage = sync_client::fetch_hub_usage_today(&hub_cfg, user_id_val).await;
-                let (used, limit_opt) = match hub_usage {
-                    Some((_, hub_used, hub_limit)) => (
+                let hub_usage = sync_client::fetch_hub_usage_today(
+                    &hub_cfg,
+                    user_id_val,
+                    detected_pc_name.as_deref(),
+                    detected_pc_user.as_deref(),
+                ).await;
+                let (used, limit_opt, active_pc) = match hub_usage {
+                    Some((_, hub_used, hub_limit, hub_active_pc)) => (
                         local_used.max(hub_used),
                         hub_limit,
+                        hub_active_pc.or(local_active_pc),
                     ),
-                    None => (local_used, local_limit),
+                    None => (local_used, local_limit, local_active_pc),
                 };
+                if let Some(ref other_pc) = active_pc {
+                    pool.close().await;
+                    return Err(active_session_error(other_pc));
+                }
                 if let Some(limit) = limit_opt {
                     if used >= limit {
                         let bussiness_name: Option<String> = sqlx::query_scalar("SELECT bussiness_name FROM bussiness LIMIT 1")
@@ -2090,6 +2293,13 @@ async fn student_login(
                     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
                 )"
             ).execute(&pool).await;
+
+            close_same_pc_open_sessions_sqlite(
+                &pool,
+                user_id_val,
+                detected_pc_name.as_deref().unwrap_or(""),
+                detected_pc_user.as_deref().unwrap_or(""),
+            ).await;
 
             let result = sqlx::query(
                 "INSERT INTO login_history (user_id, pc_name, pc_user_name, ip_address, login_at, created_at, modified_at)
@@ -2245,6 +2455,18 @@ async fn student_login(
                 .or_else(|_| r.try_get::<i32, _>("user_id").map(|v| v as i64))
                 .unwrap_or(0);
 
+            if level == 4 {
+                if let Some(ref other_pc) = check_active_session_mysql(
+                    &pool,
+                    user_id_val,
+                    detected_pc_name.as_deref().unwrap_or(""),
+                    detected_pc_user.as_deref().unwrap_or(""),
+                ).await {
+                    pool.close().await;
+                    return Err(active_session_error(other_pc));
+                }
+            }
+
             // Ensure login_history exists and insert record
             let _ = sqlx::query(
                 "CREATE TABLE IF NOT EXISTS login_history (
@@ -2261,6 +2483,13 @@ async fn student_login(
                     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
                 )"
             ).execute(&pool).await;
+
+            close_same_pc_open_sessions_mysql(
+                &pool,
+                user_id_val,
+                detected_pc_name.as_deref().unwrap_or(""),
+                detected_pc_user.as_deref().unwrap_or(""),
+            ).await;
 
             let result = sqlx::query(
                 "INSERT INTO login_history (user_id, pc_name, pc_user_name, ip_address, login_at, created_at, modified_at)
@@ -2769,8 +2998,7 @@ async fn heartbeat_lab_usage(
         let pool = connect_sqlite(&db_path).await?;
         let _ = sqlx::query(
             "UPDATE login_history
-             SET logout_at = datetime('now'),
-                 usage_minute = CAST(ROUND((julianday(datetime('now')) - julianday(login_at)) * 24.0 * 60.0) AS INTEGER),
+             SET usage_minute = CAST(ROUND((julianday(datetime('now')) - julianday(login_at)) * 24.0 * 60.0) AS INTEGER),
                  modified_at = datetime('now')
              WHERE id = ?"
         )
@@ -2785,6 +3013,20 @@ async fn heartbeat_lab_usage(
                 let _ = sync_client::run_sync_cycle(&st, None).await;
             });
         }
+        pool.close().await;
+    } else {
+        let pool = sqlx::MySqlPool::connect(&db_path)
+            .await
+            .map_err(|e| format!("Database connection error: {}", e))?;
+        let _ = sqlx::query(
+            "UPDATE login_history
+             SET usage_minute = TIMESTAMPDIFF(MINUTE, login_at, NOW()),
+                 modified_at = NOW()
+             WHERE id = ?"
+        )
+        .bind(login_history_id)
+        .execute(&pool)
+        .await;
         pool.close().await;
     }
     Ok(())
@@ -3015,6 +3257,79 @@ async fn get_tech_vocabulary(
     Err("Tech Vocabulary requires IMS Hub connection or local IMS database.".to_string())
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedDbConfig {
+    engine_mode: String,
+    db_type: String,
+    hub_mode: bool,
+    hub_url: String,
+    shop_code: String,
+    sqlite_path: String,
+    mysql_host: String,
+    mysql_port: String,
+    mysql_user: String,
+    mysql_pass: String,
+    mysql_db: String,
+    ws_host: String,
+    ws_port: String,
+}
+
+fn shared_db_config_path() -> PathBuf {
+    sync_client::default_cims_db_path()
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("shared_db_config.json")
+}
+
+#[tauri::command]
+fn save_shared_db_config(config: SharedDbConfig) -> Result<(), String> {
+    let path = shared_db_config_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let raw = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    fs::write(path, raw).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_shared_db_config() -> Option<SharedDbConfig> {
+    let path = shared_db_config_path();
+    if let Ok(raw) = fs::read_to_string(path) {
+        if let Ok(cfg) = serde_json::from_str::<SharedDbConfig>(&raw) {
+            return Some(cfg);
+        }
+    }
+    let hub = sync_client::load_hub_config();
+    if hub.paired && !hub.db_path.trim().is_empty() {
+        let ws_host = hub
+            .hub_url
+            .trim()
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .split(':')
+            .next()
+            .unwrap_or("127.0.0.1")
+            .to_string();
+        return Some(SharedDbConfig {
+            engine_mode: "hub".to_string(),
+            db_type: "sqlite".to_string(),
+            hub_mode: true,
+            hub_url: hub.hub_url,
+            shop_code: hub.shop_code,
+            sqlite_path: hub.db_path,
+            mysql_host: String::new(),
+            mysql_port: "3306".to_string(),
+            mysql_user: String::new(),
+            mysql_pass: String::new(),
+            mysql_db: String::new(),
+            ws_host,
+            ws_port: "9001".to_string(),
+        });
+    }
+    None
+}
+
 #[tauri::command]
 fn detect_local_ims_config() -> Result<serde_json::Value, String> {
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
@@ -3106,8 +3421,18 @@ fn detect_local_ims_config() -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 fn exit_cims_app(app_handle: tauri::AppHandle) {
+    use tauri::Manager;
     kiosk_lock::authorize_exit();
-    app_handle.exit(0);
+
+    // Close windows gracefully so WebView2/Chromium destroys its windows before
+    // the process exits. `app_handle.exit()` runs `cleanup_before_exit()`, which
+    // only *hides* windows on Windows; Chromium's `Chrome_WidgetWin_0` class then
+    // still owns live windows and logs `Failed to unregister class ... Error = 1412`.
+    // Closing the last window makes wry emit `ExitRequested`, so the app exits
+    // naturally once every webview has been torn down.
+    for (_, window) in app_handle.webview_windows() {
+        let _ = window.close();
+    }
 }
 
 #[tauri::command]
@@ -3411,6 +3736,8 @@ pub fn run() {
             minimize_to_timer_strip,
             restore_from_timer_strip,
             get_desktop_highlight,
+            save_shared_db_config,
+            get_shared_db_config,
             detect_local_ims_config,
             get_tech_vocabulary,
             verify_exit_password,
@@ -3420,7 +3747,17 @@ pub fn run() {
             start_exam_attempt,
             submit_exam_attempt,
             get_student_exam_attempts,
-            get_graded_exam_results
+            get_graded_exam_results,
+            teacher_get_meta,
+            teacher_get_students,
+            teacher_get_attendance,
+            teacher_save_attendance,
+            teacher_add_payment,
+            teacher_get_questions,
+            teacher_add_question,
+            teacher_get_question_detail,
+            teacher_update_question,
+            teacher_delete_question
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

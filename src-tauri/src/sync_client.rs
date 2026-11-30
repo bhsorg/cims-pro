@@ -584,11 +584,13 @@ async fn run_sync_inner(mut cfg: CimsHubConfig, state: &SharedSyncState) -> Resu
     Ok((any_pulled, ui_mode))
 }
 
-/// Query Hub for today's total lab usage across all PCs + daily_lab_minutes.
+/// Query Hub for today's total lab usage across all PCs + daily_lab_minutes + active session PC.
 pub async fn fetch_hub_usage_today(
     cfg: &CimsHubConfig,
     user_id: i64,
-) -> Option<(String, i64, Option<i64>)> {
+    pc_name: Option<&str>,
+    pc_user_name: Option<&str>,
+) -> Option<(String, i64, Option<i64>, Option<String>)> {
     if !cfg.paired {
         return None;
     }
@@ -602,6 +604,8 @@ pub async fn fetch_hub_usage_today(
             "token": cfg.token,
             "machineHash": cfg.machine_hash,
             "userId": user_id,
+            "pcName": pc_name.unwrap_or(""),
+            "pcUserName": pc_user_name.unwrap_or(""),
         }))
         .send()
         .await
@@ -610,7 +614,12 @@ pub async fn fetch_hub_usage_today(
     let date = v.get("serverDate")?.as_str()?.to_string();
     let used = v.get("usedMinutes")?.as_i64().unwrap_or(0);
     let limit = v.get("dailyLabMinutes").and_then(|x| x.as_i64());
-    Some((date, used, limit))
+    let active_pc = v
+        .get("activeSessionPc")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    Some((date, used, limit, active_pc))
 }
 
 pub fn spawn_background_sync(state: SharedSyncState, app: tauri::AppHandle) {

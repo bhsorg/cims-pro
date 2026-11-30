@@ -93,16 +93,74 @@ const machineNo = ref(setupStore.machineNo || "");
 const machineCode = ref(setupStore.machineCode || "");
 const wsHost = ref(setupStore.wsHost || "");
 const wsPort = ref(setupStore.wsPort || "9001");
+const detectedSession = ref<{
+  isThinSession: boolean;
+  sessionName: string;
+  loggedUser: string;
+} | null>(null);
 
 onMounted(async () => {
   try {
-    const sysInfo = await invoke<{ pc_name: string; ip_address: string; logged_user: string }>("get_system_info");
+    const sysInfo = await invoke<{
+      pc_name: string;
+      ip_address: string;
+      logged_user: string;
+      session_name?: string;
+      is_thin_session?: boolean;
+      suggested_pc_name?: string;
+    }>("get_system_info");
     if (sysInfo) {
-      if (!pcName.value) pcName.value = sysInfo.pc_name;
+      detectedSession.value = {
+        isThinSession: Boolean(sysInfo.is_thin_session),
+        sessionName: sysInfo.session_name || "Console",
+        loggedUser: sysInfo.logged_user || "",
+      };
+      if (!pcName.value) pcName.value = sysInfo.suggested_pc_name || sysInfo.pc_name;
       if (!ipAddress.value) ipAddress.value = sysInfo.ip_address;
     }
   } catch (err) {
     console.error("Failed to auto-fill system info:", err);
+  }
+
+  // Auto-load machine-wide shared DB config (for thin clients / multi-user host) and skip Step 1
+  if (!setupStore.isConfigured) {
+    try {
+      const shared = await invoke<{
+        engineMode: "hub" | "sqlite" | "mysql";
+        dbType: "sqlite" | "mysql";
+        hubMode: boolean;
+        hubUrl: string;
+        shopCode: string;
+        sqlitePath: string;
+        mysqlHost: string;
+        mysqlPort: string;
+        mysqlUser: string;
+        mysqlPass: string;
+        mysqlDb: string;
+        wsHost: string;
+        wsPort: string;
+      } | null>("get_shared_db_config");
+      if (shared) {
+        engineMode.value = shared.engineMode || (shared.hubMode ? "hub" : shared.dbType);
+        dbType.value = shared.dbType || "sqlite";
+        hubUrl.value = shared.hubUrl || hubUrl.value;
+        shopCode.value = shared.shopCode || "";
+        sqlitePath.value = shared.sqlitePath || "";
+        mysqlHost.value = shared.mysqlHost || "localhost";
+        mysqlPort.value = shared.mysqlPort || "3306";
+        mysqlUser.value = shared.mysqlUser || "root";
+        mysqlPass.value = shared.mysqlPass || "";
+        mysqlDb.value = shared.mysqlDb || "ims_pro_db";
+        if (!wsHost.value.trim() && shared.wsHost) wsHost.value = shared.wsHost;
+        if (!wsPort.value.trim() && shared.wsPort) wsPort.value = shared.wsPort;
+        isDbConnected.value = true;
+        connectionSuccess.value =
+          "Shared database configuration loaded automatically. Complete Terminal Setup to continue.";
+        tab.value = 2;
+      }
+    } catch (err) {
+      console.error("Failed to load shared DB config:", err);
+    }
   }
 });
 
@@ -290,6 +348,29 @@ async function testConnection() {
     }
 
     isDbConnected.value = true;
+
+    // Persist machine-wide shared DB config so thin clients skip Step 1
+    try {
+      await invoke("save_shared_db_config", {
+        config: {
+          engineMode: engineMode.value === "auto" ? dbType.value : engineMode.value,
+          dbType: dbType.value,
+          hubMode: engineMode.value === "hub",
+          hubUrl: hubUrl.value.trim(),
+          shopCode: shopCode.value.trim(),
+          sqlitePath: sqlitePath.value,
+          mysqlHost: mysqlHost.value,
+          mysqlPort: mysqlPort.value,
+          mysqlUser: mysqlUser.value,
+          mysqlPass: mysqlPass.value,
+          mysqlDb: mysqlDb.value,
+          wsHost: wsHost.value.trim(),
+          wsPort: wsPort.value.trim() || "9001",
+        },
+      });
+    } catch (err) {
+      console.warn("Failed to save shared DB config:", err);
+    }
     
     // Auto-advance to Terminal Setup tab after a short delay
     setTimeout(() => {
@@ -332,6 +413,29 @@ async function handleSave() {
     if (!isRegistered) {
       connectionError.value = "This PC / Terminal is not registered or approved in the 'client_pcs' table of the database. Please verify your PC Name, IP, Machine No, and Machine Code, or register it first in the Admin Panel.";
       return;
+    }
+
+    // Also update shared DB config with final wsHost/wsPort
+    try {
+      await invoke("save_shared_db_config", {
+        config: {
+          engineMode: engineMode.value === "auto" ? dbType.value : engineMode.value,
+          dbType: dbType.value,
+          hubMode: engineMode.value === "hub",
+          hubUrl: hubUrl.value.trim(),
+          shopCode: shopCode.value.trim(),
+          sqlitePath: sqlitePath.value,
+          mysqlHost: mysqlHost.value,
+          mysqlPort: mysqlPort.value,
+          mysqlUser: mysqlUser.value,
+          mysqlPass: mysqlPass.value,
+          mysqlDb: mysqlDb.value,
+          wsHost: wsHost.value.trim(),
+          wsPort: wsPort.value.trim() || "9001",
+        },
+      });
+    } catch (err) {
+      console.warn("Failed to update shared DB config:", err);
     }
 
     // Success! Save configuration in setup store
@@ -599,7 +703,21 @@ function handleReset() {
 
         <!-- Tab 2: Terminal Setup -->
         <v-window-item :value="2">
-          <div class="section-title mb-2">PC &amp; Machine Identifiers</div>
+          <div class="d-flex align-center justify-space-between mb-2">
+            <div class="section-title">PC &amp; Machine Identifiers</div>
+            <v-chip
+              v-if="detectedSession"
+              size="x-small"
+              variant="tonal"
+              :color="detectedSession.isThinSession ? 'info' : 'success'"
+            >
+              {{
+                detectedSession.isThinSession
+                  ? `Session: ${detectedSession.sessionName} (${detectedSession.loggedUser})`
+                  : `Host Console (${detectedSession.loggedUser})`
+              }}
+            </v-chip>
+          </div>
           
           <div class="row-flex mb-2">
             <v-text-field
