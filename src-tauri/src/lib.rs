@@ -12,6 +12,7 @@ use examinations::*;
 mod kiosk_lock;
 mod sync_client;
 mod teacher_manage;
+mod crash_report;
 use teacher_manage::*;
 
 
@@ -1012,6 +1013,99 @@ struct SystemInfo {
     suggested_pc_name: String,
 }
 
+#[cfg(target_os = "windows")]
+fn query_wts_thin_client_info() -> (Option<String>, Option<String>, Option<String>) {
+    const WTS_CURRENT_SERVER_HANDLE: isize = 0;
+    const WTS_CURRENT_SESSION: u32 = 0xFFFF_FFFF;
+    const WTS_SESSION_NAME: u32 = 1;
+    const WTS_CLIENT_NAME: u32 = 10;
+    const WTS_CLIENT_ADDRESS: u32 = 14;
+    const AF_INET: u32 = 2;
+
+    #[repr(C)]
+    struct WtsClientAddress {
+        address_family: u32,
+        address: [u8; 20],
+    }
+
+    #[link(name = "wtsapi32")]
+    extern "system" {
+        fn WTSQuerySessionInformationW(
+            h_server: isize,
+            session_id: u32,
+            wts_info_class: u32,
+            pp_buffer: *mut *mut u8,
+            p_bytes_returned: *mut u32,
+        ) -> i32;
+        fn WTSFreeMemory(p_memory: *mut u8);
+    }
+
+    unsafe fn query_wstring(info_class: u32) -> Option<String> {
+        let mut buf: *mut u8 = std::ptr::null_mut();
+        let mut bytes: u32 = 0;
+        let ok = WTSQuerySessionInformationW(
+            WTS_CURRENT_SERVER_HANDLE,
+            WTS_CURRENT_SESSION,
+            info_class,
+            &mut buf,
+            &mut bytes,
+        );
+        if ok == 0 || buf.is_null() || bytes < 2 {
+            if !buf.is_null() {
+                WTSFreeMemory(buf);
+            }
+            return None;
+        }
+        let u16_slice = std::slice::from_raw_parts(buf as *const u16, (bytes as usize) / 2);
+        let len = u16_slice.iter().position(|&c| c == 0).unwrap_or(u16_slice.len());
+        let value = String::from_utf16_lossy(&u16_slice[..len]).trim().to_string();
+        WTSFreeMemory(buf);
+        if value.is_empty() { None } else { Some(value) }
+    }
+
+    unsafe {
+        let session_name = query_wstring(WTS_SESSION_NAME);
+        let client_name = query_wstring(WTS_CLIENT_NAME);
+
+        let mut client_ip: Option<String> = None;
+        let mut addr_buf: *mut u8 = std::ptr::null_mut();
+        let mut addr_bytes: u32 = 0;
+        if WTSQuerySessionInformationW(
+            WTS_CURRENT_SERVER_HANDLE,
+            WTS_CURRENT_SESSION,
+            WTS_CLIENT_ADDRESS,
+            &mut addr_buf,
+            &mut addr_bytes,
+        ) != 0
+            && !addr_buf.is_null()
+            && (addr_bytes as usize) >= std::mem::size_of::<WtsClientAddress>()
+        {
+            let info = &*(addr_buf as *const WtsClientAddress);
+            if info.address_family == AF_INET {
+                let [a, b, c, d] = [
+                    info.address[2],
+                    info.address[3],
+                    info.address[4],
+                    info.address[5],
+                ];
+                if (a, b, c, d) != (0, 0, 0, 0) {
+                    client_ip = Some(format!("{}.{}.{}.{}", a, b, c, d));
+                }
+            }
+        }
+        if !addr_buf.is_null() {
+            WTSFreeMemory(addr_buf);
+        }
+
+        (session_name, client_name, client_ip)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn query_wts_thin_client_info() -> (Option<String>, Option<String>, Option<String>) {
+    (None, None, None)
+}
+
 #[tauri::command]
 fn get_system_info() -> SystemInfo {
     let pc_name = std::env::var("COMPUTERNAME")
@@ -1022,17 +1116,21 @@ fn get_system_info() -> SystemInfo {
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_else(|_| "Unknown-User".to_string());
 
-    let session_name = std::env::var("SESSIONNAME")
-        .unwrap_or_else(|_| "Console".to_string());
+    let (wts_session, wts_client_name, wts_client_ip) = query_wts_thin_client_info();
 
-    let client_name = std::env::var("CLIENTNAME")
+    let session_name = wts_session
+        .or_else(|| std::env::var("SESSIONNAME").ok())
+        .unwrap_or_else(|| "Console".to_string());
+
+    let client_name = wts_client_name
+        .or_else(|| std::env::var("CLIENTNAME").ok())
         .unwrap_or_default();
 
     let is_remote_session = !session_name.trim().is_empty()
         && !session_name.trim().eq_ignore_ascii_case("console");
     let has_distinct_client = !client_name.trim().is_empty()
         && !client_name.trim().eq_ignore_ascii_case(pc_name.trim());
-    let is_thin_session = is_remote_session || has_distinct_client;
+    let is_thin_session = is_remote_session || has_distinct_client || wts_client_ip.is_some();
 
     let suggested_pc_name = if is_thin_session {
         if has_distinct_client {
@@ -1044,13 +1142,15 @@ fn get_system_info() -> SystemInfo {
         pc_name.clone()
     };
 
-    let ip_address = std::net::UdpSocket::bind("0.0.0.0:0")
-        .and_then(|socket| {
-            socket.connect("8.8.8.8:80")?;
-            socket.local_addr()
-        })
-        .map(|addr| addr.ip().to_string())
-        .unwrap_or_else(|_| "127.0.0.1".to_string());
+    let ip_address = wts_client_ip.unwrap_or_else(|| {
+        std::net::UdpSocket::bind("0.0.0.0:0")
+            .and_then(|socket| {
+                socket.connect("8.8.8.8:80")?;
+                socket.local_addr()
+            })
+            .map(|addr| addr.ip().to_string())
+            .unwrap_or_else(|_| "127.0.0.1".to_string())
+    });
 
     SystemInfo {
         pc_name,
@@ -1764,18 +1864,37 @@ async fn close_same_pc_open_sessions_sqlite(
     user_id: i64,
     current_pc: &str,
     current_pc_user: &str,
-) {
-    let _ = sqlx::query(
-        "UPDATE login_history
-         SET logout_at = COALESCE(modified_at, datetime('now')),
-             modified_at = datetime('now')
+) -> Vec<i64> {
+    let open_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM login_history
          WHERE user_id = ? AND COALESCE(pc_name, '') = ? AND COALESCE(pc_user_name, '') = ? AND logout_at IS NULL",
     )
     .bind(user_id)
     .bind(current_pc)
     .bind(current_pc_user)
-    .execute(pool)
-    .await;
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    if !open_ids.is_empty() {
+        let _ = sqlx::query(
+            "UPDATE login_history
+             SET usage_minute = MAX(
+                     COALESCE(usage_minute, 0),
+                     CAST(ROUND((julianday(COALESCE(modified_at, datetime('now'))) - julianday(login_at)) * 24.0 * 60.0) AS INTEGER)
+                 ),
+                 logout_at = COALESCE(modified_at, datetime('now')),
+                 modified_at = datetime('now')
+             WHERE user_id = ? AND COALESCE(pc_name, '') = ? AND COALESCE(pc_user_name, '') = ? AND logout_at IS NULL",
+        )
+        .bind(user_id)
+        .bind(current_pc)
+        .bind(current_pc_user)
+        .execute(pool)
+        .await;
+    }
+
+    open_ids
 }
 
 async fn close_same_pc_open_sessions_mysql(
@@ -1786,7 +1905,11 @@ async fn close_same_pc_open_sessions_mysql(
 ) {
     let _ = sqlx::query(
         "UPDATE login_history
-         SET logout_at = COALESCE(modified_at, NOW()),
+         SET usage_minute = GREATEST(
+                 COALESCE(usage_minute, 0),
+                 TIMESTAMPDIFF(MINUTE, login_at, COALESCE(modified_at, NOW()))
+             ),
+             logout_at = COALESCE(modified_at, NOW()),
              modified_at = NOW()
          WHERE user_id = ? AND COALESCE(pc_name, '') = ? AND COALESCE(pc_user_name, '') = ? AND logout_at IS NULL",
     )
@@ -2233,11 +2356,21 @@ async fn student_login(
                     practical_id,
                     lab_hour.as_deref(),
                 ).await;
-                let local_used = get_local_used_minutes_today(&pool, user_id_val).await;
                 let current_pc = detected_pc_name.as_deref().unwrap_or("");
                 let current_pc_user = detected_pc_user.as_deref().unwrap_or("");
                 let local_active_pc = check_active_session_sqlite(&pool, user_id_val, current_pc, current_pc_user).await;
+                if let Some(ref other_pc) = local_active_pc {
+                    pool.close().await;
+                    return Err(active_session_error(other_pc));
+                }
+                let closed_ids = close_same_pc_open_sessions_sqlite(&pool, user_id_val, current_pc, current_pc_user).await;
                 let hub_cfg = { sync_state.lock().await.config.clone() };
+                if hub_cfg.paired && !closed_ids.is_empty() {
+                    for cid in closed_ids {
+                        queue_login_history_row(&pool, cid, "update").await;
+                    }
+                }
+                let local_used = get_local_used_minutes_today(&pool, user_id_val).await;
                 let hub_usage = sync_client::fetch_hub_usage_today(
                     &hub_cfg,
                     user_id_val,
@@ -2248,9 +2381,9 @@ async fn student_login(
                     Some((_, hub_used, hub_limit, hub_active_pc)) => (
                         local_used.max(hub_used),
                         hub_limit,
-                        hub_active_pc.or(local_active_pc),
+                        hub_active_pc,
                     ),
-                    None => (local_used, local_limit, local_active_pc),
+                    None => (local_used, local_limit, None),
                 };
                 if let Some(ref other_pc) = active_pc {
                     pool.close().await;
@@ -2998,7 +3131,7 @@ async fn heartbeat_lab_usage(
         let pool = connect_sqlite(&db_path).await?;
         let _ = sqlx::query(
             "UPDATE login_history
-             SET usage_minute = CAST(ROUND((julianday(datetime('now')) - julianday(login_at)) * 24.0 * 60.0) AS INTEGER),
+             SET usage_minute = MAX(0, CAST(ROUND((julianday(datetime('now')) - julianday(login_at)) * 24.0 * 60.0) AS INTEGER)),
                  modified_at = datetime('now')
              WHERE id = ?"
         )
@@ -3020,7 +3153,7 @@ async fn heartbeat_lab_usage(
             .map_err(|e| format!("Database connection error: {}", e))?;
         let _ = sqlx::query(
             "UPDATE login_history
-             SET usage_minute = TIMESTAMPDIFF(MINUTE, login_at, NOW()),
+             SET usage_minute = GREATEST(0, TIMESTAMPDIFF(MINUTE, login_at, NOW())),
                  modified_at = NOW()
              WHERE id = ?"
         )
@@ -3330,22 +3463,213 @@ fn get_shared_db_config() -> Option<SharedDbConfig> {
     None
 }
 
+fn parse_ims_db_config_json(
+    json: &serde_json::Value,
+    config_path: &std::path::Path,
+) -> Option<serde_json::Value> {
+    let db_type = json
+        .get("db_type")
+        .or_else(|| json.get("dbType"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("sqlite")
+        .to_string();
+    let sqlite_path = json
+        .get("sqlite_path")
+        .or_else(|| json.get("sqlitePath"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let mysql_url = json
+        .get("mysql_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+
+    if db_type == "sqlite" && (sqlite_path.is_empty() || !std::path::Path::new(&sqlite_path).exists()) {
+        return None;
+    }
+
+    let mut mysql_user = json
+        .get("mysqlUser")
+        .and_then(|v| v.as_str())
+        .unwrap_or("root")
+        .to_string();
+    let mut mysql_pass = json
+        .get("mysqlPass")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let mut mysql_host = json
+        .get("mysqlHost")
+        .and_then(|v| v.as_str())
+        .unwrap_or("localhost")
+        .to_string();
+    let mut mysql_port = json
+        .get("mysqlPort")
+        .and_then(|v| v.as_str())
+        .unwrap_or("3306")
+        .to_string();
+    let mut mysql_db = json
+        .get("mysqlDb")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ims_pro_db")
+        .to_string();
+
+    if let Some(rest) = mysql_url.strip_prefix("mysql://") {
+        if let Some((userinfo, host_and_db)) = rest.split_once('@') {
+            if let Some((u, p)) = userinfo.split_once(':') {
+                mysql_user = u.to_string();
+                mysql_pass = p.to_string();
+            } else if !userinfo.is_empty() {
+                mysql_user = userinfo.to_string();
+            }
+            if let Some((hostport, db)) = host_and_db.split_once('/') {
+                if !db.is_empty() {
+                    mysql_db = db.split('?').next().unwrap_or(db).to_string();
+                }
+                if let Some((h, pt)) = hostport.split_once(':') {
+                    mysql_host = h.to_string();
+                    mysql_port = pt.to_string();
+                } else if !hostport.is_empty() {
+                    mysql_host = hostport.to_string();
+                }
+            }
+        }
+    }
+
+    Some(serde_json::json!({
+        "found": true,
+        "dbType": db_type,
+        "sqlitePath": sqlite_path,
+        "mysqlHost": mysql_host,
+        "mysqlPort": mysql_port,
+        "mysqlUser": mysql_user,
+        "mysqlPass": mysql_pass,
+        "mysqlDb": mysql_db,
+        "wsHost": "127.0.0.1",
+        "wsPort": "9001",
+        "configPath": config_path.to_string_lossy(),
+    }))
+}
+
+async fn is_valid_ims_sqlite(path: &std::path::Path) -> bool {
+    let opts = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true);
+    let Ok(pool) = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(2))
+        .connect_with(opts)
+        .await
+    else {
+        return false;
+    };
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'bussiness', 'client_pcs', 'students')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or(0);
+    pool.close().await;
+    count >= 2
+}
+
+fn collect_sqlite_candidates_in_dir(
+    dir: &std::path::Path,
+    depth: u8,
+    prioritized: &mut Vec<std::path::PathBuf>,
+    others: &mut Vec<std::path::PathBuf>,
+) {
+    if !dir.is_dir() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut subdirs = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if matches!(ext.as_str(), "sqlite" | "db" | "sqlite3") {
+                let name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if name.contains("ims") || name.contains("cims") {
+                    prioritized.push(p);
+                } else {
+                    others.push(p);
+                }
+            }
+        } else if depth > 0 && p.is_dir() {
+            let folder = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if !matches!(
+                folder.as_str(),
+                "windows" | "program files" | "program files (x86)" | "$recycle.bin" | "system volume information" | "node_modules" | "target"
+            ) {
+                subdirs.push(p);
+            }
+        }
+    }
+    if depth > 0 {
+        for sub in subdirs {
+            collect_sqlite_candidates_in_dir(&sub, depth - 1, prioritized, others);
+        }
+    }
+}
+
 #[tauri::command]
-fn detect_local_ims_config() -> Result<serde_json::Value, String> {
+async fn detect_local_ims_config() -> Result<serde_json::Value, String> {
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    let app_folders = ["com.smplus.ims-pro", "ims-pro"];
+
     if let Some(roaming) = std::env::var_os("APPDATA") {
-        candidates.push(
-            std::path::PathBuf::from(roaming)
-                .join("com.smplus.ims-pro")
-                .join("db-config.json"),
-        );
+        for folder in &app_folders {
+            candidates.push(std::path::PathBuf::from(&roaming).join(folder).join("db-config.json"));
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        for folder in &app_folders {
+            candidates.push(std::path::PathBuf::from(&local).join(folder).join("db-config.json"));
+        }
     }
     if let Some(prog_data) = std::env::var_os("PROGRAMDATA") {
+        for folder in &app_folders {
+            candidates.push(std::path::PathBuf::from(&prog_data).join(folder).join("db-config.json"));
+        }
         candidates.push(
-            std::path::PathBuf::from(prog_data)
-                .join("ims-pro")
-                .join("db-config.json"),
+            std::path::PathBuf::from(&prog_data)
+                .join("cims-pro")
+                .join("shared_db_config.json"),
         );
+    }
+
+    // Scan all Windows user profiles (e.g., when IMS Pro was configured under Admin and CIMS runs under a student user)
+    let users_root = std::env::var_os("USERPROFILE")
+        .and_then(|p| std::path::PathBuf::from(p).parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Users"));
+    if let Ok(users) = std::fs::read_dir(&users_root) {
+        for entry in users.flatten() {
+            let udir = entry.path();
+            if !udir.is_dir() {
+                continue;
+            }
+            for sub in ["Roaming", "Local"] {
+                for folder in &app_folders {
+                    candidates.push(udir.join("AppData").join(sub).join(folder).join("db-config.json"));
+                }
+            }
+        }
     }
 
     for path in candidates {
@@ -3358,62 +3682,56 @@ fn detect_local_ims_config() -> Result<serde_json::Value, String> {
         let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) else {
             continue;
         };
-        let db_type = json
-            .get("db_type")
-            .and_then(|v| v.as_str())
-            .unwrap_or("sqlite")
-            .to_string();
-        let sqlite_path = json
-            .get("sqlite_path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let mysql_url = json
-            .get("mysql_url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-
-        let mut mysql_user = String::from("root");
-        let mut mysql_pass = String::new();
-        let mut mysql_host = String::from("localhost");
-        let mut mysql_port = String::from("3306");
-        let mut mysql_db = String::from("ims_pro_db");
-
-        if let Some(rest) = mysql_url.strip_prefix("mysql://") {
-            if let Some((userinfo, host_and_db)) = rest.split_once('@') {
-                if let Some((u, p)) = userinfo.split_once(':') {
-                    mysql_user = u.to_string();
-                    mysql_pass = p.to_string();
-                } else if !userinfo.is_empty() {
-                    mysql_user = userinfo.to_string();
-                }
-                if let Some((hostport, db)) = host_and_db.split_once('/') {
-                    if !db.is_empty() {
-                        mysql_db = db.split('?').next().unwrap_or(db).to_string();
-                    }
-                    if let Some((h, pt)) = hostport.split_once(':') {
-                        mysql_host = h.to_string();
-                        mysql_port = pt.to_string();
-                    } else if !hostport.is_empty() {
-                        mysql_host = hostport.to_string();
-                    }
-                }
-            }
+        if let Some(parsed) = parse_ims_db_config_json(&json, &path) {
+            return Ok(parsed);
         }
+    }
 
-        return Ok(serde_json::json!({
-            "found": true,
-            "dbType": db_type,
-            "sqlitePath": sqlite_path,
-            "mysqlHost": mysql_host,
-            "mysqlPort": mysql_port,
-            "mysqlUser": mysql_user,
-            "mysqlPass": mysql_pass,
-            "mysqlDb": mysql_db,
-            "wsHost": "127.0.0.1",
-            "wsPort": "9001",
-            "configPath": path.to_string_lossy(),
-        }));
+    // Fallback: search common data directories & drive roots (C:, D:, E:, F:, G:) for verified IMS/CIMS SQLite DB files
+    let mut search_dirs: Vec<(std::path::PathBuf, u8)> = Vec::new();
+    if let Some(prog_data) = std::env::var_os("PROGRAMDATA") {
+        search_dirs.push((std::path::PathBuf::from(&prog_data).join("ims-pro"), 2));
+        search_dirs.push((std::path::PathBuf::from(&prog_data).join("com.smplus.ims-pro"), 2));
+        search_dirs.push((std::path::PathBuf::from(&prog_data).join("cims-pro"), 2));
+    }
+    if let Some(user_prof) = std::env::var_os("USERPROFILE") {
+        let up = std::path::PathBuf::from(user_prof);
+        search_dirs.push((up.join("Documents"), 2));
+        search_dirs.push((up.join("Desktop"), 1));
+    }
+    for letter in ['C', 'D', 'E', 'F', 'G'] {
+        let root = std::path::PathBuf::from(format!("{}:\\", letter));
+        if !root.exists() {
+            continue;
+        }
+        for sub in ["ims-pro", "IMS Pro", "IMS", "IMSData", "CIMS", "data", "db", "database"] {
+            search_dirs.push((root.join(sub), 2));
+        }
+        search_dirs.push((root, 1));
+    }
+
+    let mut prioritized = Vec::new();
+    let mut others = Vec::new();
+    for (dir, depth) in search_dirs {
+        collect_sqlite_candidates_in_dir(&dir, depth, &mut prioritized, &mut others);
+    }
+
+    for db_file in prioritized.into_iter().chain(others.into_iter()) {
+        if is_valid_ims_sqlite(&db_file).await {
+            return Ok(serde_json::json!({
+                "found": true,
+                "dbType": "sqlite",
+                "sqlitePath": db_file.to_string_lossy(),
+                "mysqlHost": "localhost",
+                "mysqlPort": "3306",
+                "mysqlUser": "root",
+                "mysqlPass": "",
+                "mysqlDb": "ims_pro_db",
+                "wsHost": "127.0.0.1",
+                "wsPort": "9001",
+                "configPath": db_file.to_string_lossy(),
+            }));
+        }
     }
 
     Ok(serde_json::json!({ "found": false }))
@@ -3643,6 +3961,7 @@ async fn get_login_history(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    crash_report::install_panic_hook();
     let ws_state: SharedWsState = std::sync::Arc::new(
         tokio::sync::Mutex::new(ws_client::WsState::new())
     );
@@ -3757,7 +4076,11 @@ pub fn run() {
             teacher_add_question,
             teacher_get_question_detail,
             teacher_update_question,
-            teacher_delete_question
+            teacher_delete_question,
+            crash_report::get_pending_crash_report,
+            crash_report::dismiss_pending_crash_report,
+            crash_report::submit_crash_report,
+            crash_report::save_crash_report_file
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -32,9 +32,17 @@ mod win_hook {
     const LLKHF_ALTDOWN: u32 = 0x20;
     const VK_TAB: u32 = 0x09;
     const VK_ESCAPE: u32 = 0x1B;
+    const VK_SNAPSHOT: u32 = 0x2C;
     const VK_F4: u32 = 0x73;
+    const VK_F5: u32 = 0x74;
+    const VK_F12: u32 = 0x7B;
     const VK_LWIN: u32 = 0x5B;
     const VK_RWIN: u32 = 0x5C;
+    const VK_I: u32 = 0x49;
+    const VK_J: u32 = 0x4A;
+    const VK_P: u32 = 0x50;
+    const VK_R: u32 = 0x52;
+    const VK_U: u32 = 0x55;
     const VK_CONTROL: i32 = 0x11;
     const VK_SHIFT: i32 = 0x10;
 
@@ -161,8 +169,12 @@ mod win_hook {
                 let alt_down = (kb.flags & LLKHF_ALTDOWN) != 0;
                 let block = vk == VK_LWIN
                     || vk == VK_RWIN
+                    || vk == VK_SNAPSHOT
+                    || vk == VK_F5
+                    || vk == VK_F12
                     || (alt_down && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4))
-                    || (ctrl_down && vk == VK_ESCAPE);
+                    || (ctrl_down && (vk == VK_ESCAPE || vk == VK_P || vk == VK_R || vk == VK_U))
+                    || (ctrl_down && shift_down && (vk == VK_I || vk == VK_J));
 
                 if block {
                     return 1;

@@ -85,7 +85,7 @@ export function useLabTimer() {
 
   onMounted(() => {
     if (authStore.user?.login_history_id) {
-      heartbeatTimer = setInterval(sendHeartbeat, 60_000);
+      heartbeatTimer = setInterval(sendHeartbeat, 15_000);
     }
 
     if (authStore.user?.role_id !== 4) {

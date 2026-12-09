@@ -12,6 +12,11 @@ graphify-out
 dist
 dist-ssr
 *.local
+.env
+.env.development
+.env.production
+.env.*.local
+!.env.example
 AGENTS.md
 
 # Editor directories and files

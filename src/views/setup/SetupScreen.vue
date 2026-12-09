@@ -7,6 +7,8 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import ExitPasswordDialog from "../../components/ExitPasswordDialog.vue";
 
 const showExitDialog = ref(false);
+const showHelpDialog = ref(false);
+const helpLang = ref<"en" | "hi">("en");
 
 const setupStore = useSetupStore();
 const { isDark } = useSystemSettings();
@@ -16,6 +18,7 @@ const emit = defineEmits(["setup-completed"]);
 const tab = ref(1);
 const isDbConnected = ref(false);
 const isConnecting = ref(false);
+const isDetecting = ref(false);
 const connectionError = ref("");
 const connectionSuccess = ref("");
 
@@ -30,6 +33,7 @@ async function onModeChange(val: string) {
   connectionError.value = "";
   if (val !== "auto") return;
 
+  isDetecting.value = true;
   isConnecting.value = true;
   try {
     const detected = await invoke<{
@@ -48,6 +52,7 @@ async function onModeChange(val: string) {
     if (!detected.found) {
       connectionError.value =
         "IMS Pro configuration not found on this PC. Please select Hub Sync, SQLite, or MySQL manually.";
+      isDetecting.value = false;
       isConnecting.value = false;
       return;
     }
@@ -69,11 +74,13 @@ async function onModeChange(val: string) {
     if (!wsHost.value.trim()) wsHost.value = detected.wsHost || "127.0.0.1";
     if (!wsPort.value.trim()) wsPort.value = detected.wsPort || "9001";
 
+    isDetecting.value = false;
     isConnecting.value = false;
     await testConnection();
   } catch (err: any) {
     connectionError.value =
       typeof err === "string" ? err : err?.message || "Auto-detect failed.";
+    isDetecting.value = false;
     isConnecting.value = false;
   }
 }
@@ -498,7 +505,17 @@ function handleReset() {
   <div class="setup-container" :class="{ 'light-theme': !isDark }">
     <v-card class="setup-card pa-4" elevation="2" border>
       <div class="d-flex align-center justify-space-between mb-2">
-        <div style="width: 32px;" />
+        <v-btn
+          icon
+          variant="text"
+          size="small"
+          color="cyan"
+          title="Setup Help Guide (EN / HI)"
+          aria-label="Setup Help Guide"
+          @click="showHelpDialog = true"
+        >
+          <v-icon size="20">mdi-help-circle-outline</v-icon>
+        </v-btn>
         <div class="text-center">
           <h3 class="setup-title">First-Time Setup</h3>
           <p class="setup-subtitle mb-0">Configure connection &amp; PC identifiers</p>
@@ -546,17 +563,31 @@ function handleReset() {
             v-model="engineMode"
             :items="[
               { title: 'Auto Configure (Same PC / NComputing)', value: 'auto' },
-              { title: 'IMS Hub Sync (Recommended)', value: 'hub' },
-              { title: 'SQLite Database', value: 'sqlite' },
+              { title: 'Hub Sync (WLAN)', value: 'hub' },
+              { title: 'SQLite Database (LAN)', value: 'sqlite' },
               { title: 'MySQL Server', value: 'mysql' }
             ]"
             label="Mode"
             variant="outlined"
             density="compact"
             hide-details="auto"
+            :disabled="isDetecting"
             class="mb-2"
             @update:model-value="onModeChange"
           />
+
+          <v-alert
+            v-if="isDetecting"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-2 text-caption"
+          >
+            <div class="d-flex align-center">
+              <v-progress-circular indeterminate size="16" width="2" color="info" class="mr-2" />
+              <span>Searching for IMS Pro database &amp; configuration...</span>
+            </div>
+          </v-alert>
 
           <div v-if="engineMode === 'hub'">
             <v-text-field
@@ -825,6 +856,92 @@ function handleReset() {
     </v-card>
 
     <ExitPasswordDialog v-model="showExitDialog" mode="exit" />
+
+    <!-- Setup Help Guide Dialog (English / Hindi) -->
+    <v-dialog v-model="showHelpDialog" max-width="560" scrollable>
+      <v-card class="help-card" :class="{ 'light-theme': !isDark }" border>
+        <div class="d-flex align-center justify-space-between px-4 py-3 help-header">
+          <div class="d-flex align-center">
+            <v-icon color="cyan" size="20" class="mr-2">mdi-book-open-page-variant-outline</v-icon>
+            <span class="font-weight-bold text-subtitle-2">
+              {{ helpLang === 'hi' ? 'सेटअप सहायता गाइड' : 'Setup Help Guide' }}
+            </span>
+          </div>
+          <div class="d-flex align-center">
+            <v-btn-toggle
+              v-model="helpLang"
+              mandatory
+              density="compact"
+              color="cyan"
+              variant="outlined"
+              class="mr-2"
+            >
+              <v-btn value="en" size="x-small" class="text-none">EN</v-btn>
+              <v-btn value="hi" size="x-small" class="text-none">हिन्दी</v-btn>
+            </v-btn-toggle>
+            <v-btn icon variant="text" size="x-small" @click="showHelpDialog = false" aria-label="Close">
+              <v-icon size="18">mdi-close</v-icon>
+            </v-btn>
+          </div>
+        </div>
+
+        <v-card-text class="px-4 py-3 text-body-2 help-body">
+          <template v-if="helpLang === 'en'">
+            <div class="help-section-title mb-1">1. Choosing Connection Mode</div>
+            <ul class="help-list mb-3">
+              <li><strong>Auto Configure:</strong> Best when CIMS Pro runs on the same PC as IMS Pro or on NComputing / Thin Client sessions.</li>
+              <li><strong>Hub Sync (WLAN):</strong> Recommended for multiple PCs on LAN/Wi-Fi. Enter IMS Hub PC IP (e.g. <code>http://192.168.1.10:8356</code>) and <strong>Shop Code</strong> from IMS Pro.</li>
+              <li><strong>SQLite Database:</strong> For single-PC local database. Avoid sharing a raw SQLite file over a Windows shared folder across multiple PCs.</li>
+              <li><strong>MySQL / MariaDB:</strong> For a dedicated LAN database server (MariaDB is lightweight and fully compatible).</li>
+            </ul>
+
+            <div class="help-section-title mb-1">2. Terminal Setup</div>
+            <ul class="help-list mb-3">
+              <li>Ensure <strong>PC Name, IP, Machine No., and Machine Code</strong> match an approved entry in IMS Pro Admin Panel (<code>client_pcs</code>).</li>
+              <li>Set <strong>Server IP</strong> to the Hub/Server PC IP and Port to <code>9001</code>.</li>
+            </ul>
+
+            <div class="help-section-title mb-1">3. Hub Sync Not Working? (Checklist)</div>
+            <ul class="help-list mb-0">
+              <li>Keep <strong>IMS Pro open</strong> on the Hub PC with Hub Sync / Auto-Start enabled.</li>
+              <li>On client PCs, never use <code>127.0.0.1</code> — use the Hub PC's LAN IP (<code>http://192.168.x.x:8356</code>).</li>
+              <li>Allow TCP ports <strong>8356</strong> and <strong>9001</strong> in Windows Defender Firewall on the Hub PC.</li>
+              <li>Assign a <strong>Static IP</strong> to the Hub PC so its IP does not change after restart.</li>
+            </ul>
+          </template>
+
+          <template v-else>
+            <div class="help-section-title mb-1">1. कनेक्शन मोड कैसे चुनें</div>
+            <ul class="help-list mb-3">
+              <li><strong>Auto Configure:</strong> जब CIMS Pro उसी PC पर हो जहाँ IMS Pro है, या NComputing / Thin Client सेशन हो।</li>
+              <li><strong>Hub Sync (WLAN):</strong> एक से अधिक PC (LAN/Wi-Fi) के लिए सबसे बेहतर। इसमें Hub PC का IP (जैसे <code>http://192.168.1.10:8356</code>) और IMS Pro का <strong>Shop Code</strong> डालें।</li>
+              <li><strong>SQLite Database:</strong> केवल एक PC के लिए। Windows Shared Folder पर कई PCs से एक साथ SQLite फाइल न चलाएं (Lock/Error आ सकता है)।</li>
+              <li><strong>MySQL / MariaDB:</strong> अलग LAN डेटाबेस सर्वर के लिए (MariaDB हल्का और पूरी तरह compatible है)।</li>
+            </ul>
+
+            <div class="help-section-title mb-1">2. टर्मिनल सेटअप</div>
+            <ul class="help-list mb-3">
+              <li><strong>PC Name, IP, Machine No. और Machine Code</strong> को IMS Pro Admin Panel (<code>client_pcs</code>) में पहले से रजिस्टर/अप्रूव होना ज़रूरी है।</li>
+              <li><strong>Server IP</strong> में Hub/Server PC का IP और Port में <code>9001</code> डालें।</li>
+            </ul>
+
+            <div class="help-section-title mb-1">3. Hub Sync काम न करे तो क्या जांचें?</div>
+            <ul class="help-list mb-0">
+              <li>Hub PC पर <strong>IMS Pro खुला होना</strong> और Hub Sync / Auto-Start चालू होना ज़रूरी है।</li>
+              <li>Client PC पर <code>127.0.0.1</code> न डालें — Hub PC का असली LAN IP (<code>http://192.168.x.x:8356</code>) डालें।</li>
+              <li>Hub PC के Windows Firewall में TCP Port <strong>8356</strong> और <strong>9001</strong> को Allow करें।</li>
+              <li>Hub PC को राउटर से <strong>Static IP</strong> दें ताकि रीस्टार्ट पर IP न बदले।</li>
+            </ul>
+          </template>
+        </v-card-text>
+
+        <div class="d-flex justify-end px-4 py-2 help-footer">
+          <v-btn color="cyan-darken-1" variant="flat" size="small" class="action-btn text-white" @click="showHelpDialog = false">
+            {{ helpLang === 'hi' ? 'बंद करें' : 'Close' }}
+          </v-btn>
+        </div>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -926,5 +1043,65 @@ function handleReset() {
   text-transform: none;
   font-weight: 600;
   border-radius: 6px;
+}
+
+.help-card {
+  background-color: #131c31 !important;
+  border-color: rgba(6, 229, 240, 0.25) !important;
+  border-radius: 8px !important;
+  color: #e2e8f0;
+}
+
+.help-card.light-theme {
+  background-color: #ffffff !important;
+  border-color: rgba(0, 0, 0, 0.14) !important;
+  color: #1e293b;
+}
+
+.help-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.help-card.light-theme .help-header {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.help-footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.help-card.light-theme .help-footer {
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.help-section-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #06e5f0;
+}
+
+.help-card.light-theme .help-section-title {
+  color: #004b87;
+}
+
+.help-list {
+  padding-left: 18px;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.help-list li {
+  margin-bottom: 4px;
+}
+
+.help-body code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background-color: rgba(6, 229, 240, 0.12);
+  font-size: 0.74rem;
+}
+
+.help-card.light-theme .help-body code {
+  background-color: rgba(0, 75, 135, 0.08);
 }
 </style>

@@ -6,6 +6,8 @@ import { useAuthStore } from "./stores/auth";
 import { useSetupStore } from "./stores/setup";
 import { useSystemSettings } from "./composables/useSystemSettings";
 import { useAppUpdater } from "./composables/useAppUpdater";
+import { useErrorReporter } from "./composables/useErrorReporter";
+import ErrorReportDialog from "./components/ErrorReportDialog.vue";
 
 // Views (keep SplashScreen & TimerStripWidget synchronous for instant startup)
 import SplashScreen from "./views/setup/SplashScreen.vue";
@@ -41,6 +43,7 @@ const {
   checkForUpdate,
   installUpdate,
 } = useAppUpdater();
+const { openPendingCrashDialog } = useErrorReporter();
 let unlistenUiMode: UnlistenFn | null = null;
 let unlistenSyncWake: UnlistenFn | null = null;
 
@@ -70,6 +73,20 @@ watch(isConfigured, (configured) => {
 onMounted(async () => {
   await syncHubUiState();
   void checkForUpdate();
+  if (!isTimerWidget) {
+    try {
+      const pending = await invoke<{
+        errorMessage: string;
+        stackTrace: string;
+        occurredAt: string;
+      } | null>("get_pending_crash_report");
+      if (pending) {
+        openPendingCrashDialog(pending);
+      }
+    } catch {
+      // ignore crash check errors
+    }
+  }
   unlistenUiMode = await listen<{ uiMode?: string }>("sync:ui-mode", (event) => {
     const mode = event.payload?.uiMode;
     if (mode === "windows" || mode === "cims") {
@@ -192,6 +209,8 @@ function handleLoginSuccess() {
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <ErrorReportDialog v-if="!isTimerWidget" />
   </v-app>
 </template>
 

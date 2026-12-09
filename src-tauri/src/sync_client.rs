@@ -379,6 +379,82 @@ fn chrono_now_local() -> String {
     format!("{}", secs)
 }
 
+fn is_token_error(v: &Value) -> bool {
+    v.get("error")
+        .and_then(|e| e.as_str())
+        .map(|s| {
+            let lower = s.to_ascii_lowercase();
+            lower.contains("token") || lower.contains("expired") || lower.contains("unauthorized")
+        })
+        .unwrap_or(false)
+}
+
+async fn refresh_hub_token(
+    client: &reqwest::Client,
+    cfg: &mut CimsHubConfig,
+) -> Result<String, String> {
+    if cfg.hub_url.trim().is_empty() || cfg.shop_code.trim().is_empty() || cfg.machine_hash.trim().is_empty() {
+        return Err("Missing Hub pairing info for token refresh".to_string());
+    }
+    let resp = client
+        .post(format!("{}/api/cims/auth", cfg.hub_url))
+        .json(&json!({
+            "shopCode": cfg.shop_code.trim(),
+            "machineHash": cfg.machine_hash.trim(),
+            "deviceName": "CIMS Client",
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Failed to reach Hub for token refresh: {}", e))?;
+
+    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    if let Some(err) = v.get("error").and_then(|x| x.as_str()) {
+        return Err(err.to_string());
+    }
+    let new_token = v
+        .get("token")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Hub did not return a refreshed token".to_string())?
+        .to_string();
+
+    cfg.token = new_token.clone();
+    let _ = save_hub_config(cfg);
+    Ok(new_token)
+}
+
+async fn post_hub_with_refresh<F>(
+    client: &reqwest::Client,
+    cfg: &mut CimsHubConfig,
+    endpoint: &str,
+    build_body: F,
+) -> Result<Value, String>
+where
+    F: Fn(&str, &str) -> Value,
+{
+    let url = format!("{}{}", cfg.hub_url, endpoint);
+    let resp = client
+        .post(&url)
+        .json(&build_body(&cfg.token, &cfg.machine_hash))
+        .send()
+        .await
+        .map_err(|e| format!("Failed to reach Hub: {}", e))?;
+    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+
+    if is_token_error(&v) && refresh_hub_token(client, cfg).await.is_ok() {
+        let retry_resp = client
+            .post(&url)
+            .json(&build_body(&cfg.token, &cfg.machine_hash))
+            .send()
+            .await
+            .map_err(|e| format!("Failed to reach Hub: {}", e))?;
+        return retry_resp.json::<Value>().await.map_err(|e| e.to_string());
+    }
+
+    Ok(v)
+}
+
 pub async fn run_sync_cycle(state: &SharedSyncState, app: Option<&tauri::AppHandle>) -> Result<(), String> {
     let cfg = {
         let mut s = state.lock().await;
@@ -442,24 +518,21 @@ async fn run_sync_inner(mut cfg: CimsHubConfig, state: &SharedSyncState) -> Resu
             }));
         }
 
-        if let Ok(resp) = client
-            .post(format!("{}/api/cims/push", cfg.hub_url))
-            .json(&json!({
-                "token": cfg.token,
-                "machineHash": cfg.machine_hash,
+        if let Ok(json_res) = post_hub_with_refresh(&client, &mut cfg, "/api/cims/push", |tok, mh| {
+            json!({
+                "token": tok,
+                "machineHash": mh,
                 "changes": changes,
-            }))
-            .send()
-            .await
+            })
+        })
+        .await
         {
-            if let Ok(json_res) = resp.json::<Value>().await {
-                if json_res.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-                    for id in ids {
-                        let _ = sqlx::query("DELETE FROM cims_sync_outbox WHERE id = ?")
-                            .bind(id)
-                            .execute(&pool)
-                            .await;
-                    }
+            if json_res.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                for id in ids {
+                    let _ = sqlx::query("DELETE FROM cims_sync_outbox WHERE id = ?")
+                        .bind(id)
+                        .execute(&pool)
+                        .await;
                 }
             }
         }
@@ -469,16 +542,17 @@ async fn run_sync_inner(mut cfg: CimsHubConfig, state: &SharedSyncState) -> Resu
     let mut any_pulled = false;
     let mut cols_cache = HashMap::new();
     if cfg.last_seq == 0 {
-        let boot_resp = client
-            .post(format!("{}/api/cims/bootstrap", cfg.hub_url))
-            .json(&json!({
-                "token": cfg.token,
-                "machineHash": cfg.machine_hash,
-            }))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let boot_json: Value = boot_resp.json().await.map_err(|e| e.to_string())?;
+        let boot_json = post_hub_with_refresh(&client, &mut cfg, "/api/cims/bootstrap", |tok, mh| {
+            json!({
+                "token": tok,
+                "machineHash": mh,
+            })
+        })
+        .await
+        .map_err(|e| {
+            let _ = save_hub_config(&cfg);
+            e
+        })?;
         if let Some(err) = boot_json.get("error").and_then(|v| v.as_str()) {
             pool.close().await;
             return Err(err.to_string());
@@ -511,18 +585,15 @@ async fn run_sync_inner(mut cfg: CimsHubConfig, state: &SharedSyncState) -> Resu
     } else {
         // Pull incremental changes from Hub
         for _ in 0..10 {
-        let resp = client
-            .post(format!("{}/api/cims/pull", cfg.hub_url))
-            .json(&json!({
-                "token": cfg.token,
-                "machineHash": cfg.machine_hash,
-                "afterSeq": cfg.last_seq,
-            }))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let pull_json: Value = resp.json().await.map_err(|e| e.to_string())?;
+        let after_seq = cfg.last_seq;
+        let pull_json = post_hub_with_refresh(&client, &mut cfg, "/api/cims/pull", |tok, mh| {
+            json!({
+                "token": tok,
+                "machineHash": mh,
+                "afterSeq": after_seq,
+            })
+        })
+        .await?;
         if let Some(err) = pull_json.get("error").and_then(|v| v.as_str()) {
             pool.close().await;
             return Err(err.to_string());
@@ -598,19 +669,18 @@ pub async fn fetch_hub_usage_today(
         .timeout(Duration::from_secs(3))
         .build()
         .ok()?;
-    let resp = client
-        .post(format!("{}/api/cims/usage-today", cfg.hub_url))
-        .json(&json!({
-            "token": cfg.token,
-            "machineHash": cfg.machine_hash,
+    let mut local_cfg = cfg.clone();
+    let v = post_hub_with_refresh(&client, &mut local_cfg, "/api/cims/usage-today", |tok, mh| {
+        json!({
+            "token": tok,
+            "machineHash": mh,
             "userId": user_id,
             "pcName": pc_name.unwrap_or(""),
             "pcUserName": pc_user_name.unwrap_or(""),
-        }))
-        .send()
-        .await
-        .ok()?;
-    let v = resp.json::<Value>().await.ok()?;
+        })
+    })
+    .await
+    .ok()?;
     let date = v.get("serverDate")?.as_str()?.to_string();
     let used = v.get("usedMinutes")?.as_i64().unwrap_or(0);
     let limit = v.get("dailyLabMinutes").and_then(|x| x.as_i64());
@@ -649,20 +719,18 @@ pub async fn verify_terminal_with_hub(
         .timeout(Duration::from_secs(5))
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client
-        .post(format!("{}/api/cims/verify-terminal", cfg.hub_url))
-        .json(&json!({
-            "token": cfg.token,
-            "machineHash": cfg.machine_hash,
+    let mut local_cfg = cfg.clone();
+    let v = post_hub_with_refresh(&client, &mut local_cfg, "/api/cims/verify-terminal", |tok, mh| {
+        json!({
+            "token": tok,
+            "machineHash": mh,
             "pcName": pc_name,
             "ipAddress": ip_address,
             "machineNo": machine_no,
             "machineCode": machine_code,
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("Failed to reach Hub for terminal verification: {}", e))?;
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+        })
+    })
+    .await?;
     if let Some(err) = v.get("error").and_then(|x| x.as_str()) {
         return Err(err.to_string());
     }
@@ -677,16 +745,15 @@ pub async fn fetch_hub_desktop_highlight(cfg: &CimsHubConfig) -> Option<Value> {
         .timeout(Duration::from_secs(4))
         .build()
         .ok()?;
-    let resp = client
-        .post(format!("{}/api/cims/desktop-highlight", cfg.hub_url))
-        .json(&json!({
-            "token": cfg.token,
-            "machineHash": cfg.machine_hash,
-        }))
-        .send()
-        .await
-        .ok()?;
-    let v: Value = resp.json().await.ok()?;
+    let mut local_cfg = cfg.clone();
+    let v = post_hub_with_refresh(&client, &mut local_cfg, "/api/cims/desktop-highlight", |tok, mh| {
+        json!({
+            "token": tok,
+            "machineHash": mh,
+        })
+    })
+    .await
+    .ok()?;
     if v.get("error").is_some() {
         return None;
     }
@@ -707,20 +774,18 @@ pub async fn fetch_hub_vocabulary(
         .timeout(Duration::from_secs(6))
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client
-        .post(format!("{}/api/cims/vocabulary", cfg.hub_url))
-        .json(&json!({
-            "token": cfg.token,
-            "machineHash": cfg.machine_hash,
+    let mut local_cfg = cfg.clone();
+    let v = post_hub_with_refresh(&client, &mut local_cfg, "/api/cims/vocabulary", |tok, mh| {
+        json!({
+            "token": tok,
+            "machineHash": mh,
             "search": search,
             "category": category,
             "limit": limit,
             "offset": offset,
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("Could not reach IMS Hub: {}", e))?;
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+        })
+    })
+    .await?;
     if let Some(err) = v.get("error").and_then(|x| x.as_str()) {
         return Err(err.to_string());
     }

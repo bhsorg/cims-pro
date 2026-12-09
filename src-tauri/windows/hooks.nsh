@@ -3,7 +3,12 @@
   SetShellVarContext all
   CreateDirectory "$APPDATA\cims-pro\data"
   nsExec::ExecToLog 'icacls "$APPDATA\cims-pro" /grant *S-1-5-32-545:(OI)(CI)M /T /Q'
-  nsExec::ExecToLog `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$a = New-ScheduledTaskAction -Execute '$INSTDIR\${MAINBINARYNAME}.exe'; $$t = New-ScheduledTaskTrigger -AtLogOn; $$p = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited; $$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew; Register-ScheduledTask -TaskName 'CIMS Pro' -Action $$a -Trigger $$t -Principal $$p -Settings $$s -Force"`
+  nsExec::ExecToLog `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$a = New-ScheduledTaskAction -Execute '$INSTDIR\${MAINBINARYNAME}.exe'; $$t = New-ScheduledTaskTrigger -AtLogOn; $$p = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited; $$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel; Register-ScheduledTask -TaskName 'CIMS Pro' -Action $$a -Trigger $$t -Principal $$p -Settings $$s -Force"`
+  ${IfNot} ${Silent}
+    File "/oname=$TEMP\cims-rdpwrap.ps1" "${__FILEDIR__}\install-rdpwrap.ps1"
+    nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$TEMP\cims-rdpwrap.ps1"'
+    Delete "$TEMP\cims-rdpwrap.ps1"
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
