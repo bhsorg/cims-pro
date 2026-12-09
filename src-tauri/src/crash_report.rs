@@ -182,8 +182,14 @@ pub async fn submit_crash_report(report: CrashReportInput) -> Result<String, Str
                 .filter(|t| !t.is_empty())
         });
 
+    let is_local_dev = url.contains("://localhost")
+        || url.contains("://127.0.0.1")
+        || url.contains(".test/")
+        || url.ends_with(".test");
+
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
+        .danger_accept_invalid_certs(is_local_dev)
         .build()
         .map_err(|e| format!("Failed to initialize HTTP client: {}", e))?;
 
