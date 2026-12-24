@@ -656,12 +656,24 @@ async fn run_sync_inner(mut cfg: CimsHubConfig, state: &SharedSyncState) -> Resu
 }
 
 /// Query Hub for today's total lab usage across all PCs + daily_lab_minutes + active session PC.
+#[derive(Debug, Clone)]
+pub struct HubUsageToday {
+    pub used_minutes: i64,
+    pub daily_lab_minutes: Option<i64>,
+    pub remaining_seconds: Option<i64>,
+    pub active_session_pc: Option<String>,
+    pub server_time: Option<String>,
+    pub practical_time: Option<String>,
+    pub schedule_end_time: Option<String>,
+    pub schedule_blocked: Option<String>,
+}
+
 pub async fn fetch_hub_usage_today(
     cfg: &CimsHubConfig,
     user_id: i64,
     pc_name: Option<&str>,
     pc_user_name: Option<&str>,
-) -> Option<(String, i64, Option<i64>, Option<String>)> {
+) -> Option<HubUsageToday> {
     if !cfg.paired {
         return None;
     }
@@ -681,15 +693,45 @@ pub async fn fetch_hub_usage_today(
     })
     .await
     .ok()?;
-    let date = v.get("serverDate")?.as_str()?.to_string();
-    let used = v.get("usedMinutes")?.as_i64().unwrap_or(0);
-    let limit = v.get("dailyLabMinutes").and_then(|x| x.as_i64());
-    let active_pc = v
+    let _date = v.get("serverDate")?.as_str()?;
+    let used_minutes = v.get("usedMinutes")?.as_i64().unwrap_or(0);
+    let daily_lab_minutes = v.get("dailyLabMinutes").and_then(|x| x.as_i64());
+    let remaining_seconds = v.get("remainingSeconds").and_then(|x| x.as_i64());
+    let active_session_pc = v
         .get("activeSessionPc")
         .and_then(|x| x.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    Some((date, used, limit, active_pc))
+    let server_time = v
+        .get("serverTime")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let practical_time = v
+        .get("practicalTime")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let schedule_end_time = v
+        .get("scheduleEndTime")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let schedule_blocked = v
+        .get("scheduleBlocked")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    Some(HubUsageToday {
+        used_minutes,
+        daily_lab_minutes,
+        remaining_seconds,
+        active_session_pc,
+        server_time,
+        practical_time,
+        schedule_end_time,
+        schedule_blocked,
+    })
 }
 
 pub fn spawn_background_sync(state: SharedSyncState, app: tauri::AppHandle) {

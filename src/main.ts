@@ -13,13 +13,45 @@ if (import.meta.env.PROD) {
       const key = e.key.toLowerCase();
       const ctrl = e.ctrlKey || e.metaKey;
       const shift = e.shiftKey;
+      const alt = e.altKey;
 
       const block =
-        e.key === "F12" ||
+        e.key === "F3" ||
         e.key === "F5" ||
+        e.key === "F7" ||
+        e.key === "F12" ||
         e.key === "PrintScreen" ||
-        (ctrl && (key === "p" || key === "r" || key === "u")) ||
-        (ctrl && shift && (key === "i" || key === "j" || key === "c" || key === "r"));
+        (alt && (e.key === "ArrowLeft" || e.key === "ArrowRight")) ||
+        (ctrl &&
+          !shift &&
+          (key === "f" ||
+            key === "g" ||
+            key === "h" ||
+            key === "j" ||
+            key === "n" ||
+            key === "o" ||
+            key === "p" ||
+            key === "r" ||
+            key === "s" ||
+            key === "u" ||
+            key === "w" ||
+            key === "+" ||
+            key === "=" ||
+            key === "-" ||
+            key === "_" ||
+            key === "0")) ||
+        (ctrl &&
+          shift &&
+          (key === "i" ||
+            key === "j" ||
+            key === "c" ||
+            key === "r" ||
+            key === "p" ||
+            key === "f" ||
+            key === "g" ||
+            key === "s" ||
+            key === "n" ||
+            key === "u"));
 
       if (block) {
         e.preventDefault();

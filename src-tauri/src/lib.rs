@@ -873,6 +873,8 @@ pub(crate) async fn ensure_cims_sqlite_schema(pool: &sqlx::SqlitePool) -> Result
     Ok(())
 }
 
+static WAL_INITIALIZED_PATHS: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+
 pub(crate) async fn connect_sqlite(path: &str) -> Result<sqlx::SqlitePool, String> {
     let trimmed = path.trim();
     if let Some(parent) = Path::new(trimmed).parent() {
@@ -880,22 +882,43 @@ pub(crate) async fn connect_sqlite(path: &str) -> Result<sqlx::SqlitePool, Strin
             let _ = fs::create_dir_all(parent);
         }
     }
+
+    let normalized_key = trimmed.replace('\\', "/").to_ascii_lowercase();
+    let needs_wal = {
+        let set = WAL_INITIALIZED_PATHS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let guard = set.lock().unwrap_or_else(|e| e.into_inner());
+        !guard.contains(&normalized_key)
+    };
+
+    use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+    use std::str::FromStr;
+
     let url = normalize_sqlite_path(trimmed);
-    use sqlx::sqlite::SqlitePoolOptions;
+    let mut opts = SqliteConnectOptions::from_str(&url)
+        .map_err(|e| format!("Invalid SQLite path: {}", e))?
+        .create_if_missing(true)
+        .busy_timeout(std::time::Duration::from_secs(30))
+        .synchronous(SqliteSynchronous::Normal)
+        .foreign_keys(true);
+
+    if needs_wal {
+        opts = opts.journal_mode(SqliteJournalMode::Wal);
+    }
+
     let pool = SqlitePoolOptions::new()
-        .after_connect(|conn, _| {
-            Box::pin(async move {
-                let conn: &mut sqlx::SqliteConnection = conn;
-                let _ = sqlx::query("PRAGMA journal_mode=WAL").execute(&mut *conn).await;
-                let _ = sqlx::query("PRAGMA busy_timeout=10000").execute(&mut *conn).await;
-                let _ = sqlx::query("PRAGMA foreign_keys=ON").execute(&mut *conn).await;
-                Ok(())
-            }) as _
-        })
         .max_connections(1)
-        .connect(&url)
+        .acquire_timeout(std::time::Duration::from_secs(30))
+        .connect_with(opts)
         .await
         .map_err(|e| format!("Connection failed: {}", e))?;
+
+    if needs_wal {
+        let set = WAL_INITIALIZED_PATHS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        if let Ok(mut guard) = set.lock() {
+            guard.insert(normalized_key);
+        }
+    }
+
     Ok(pool)
 }
 
@@ -2031,11 +2054,23 @@ async fn lookup_student(
                     Some(current_pc_user.as_str()),
                 ).await;
                 let (used_today, daily_limit, active_pc) = match hub_usage {
-                    Some((_, hub_used, hub_limit, hub_active_pc)) => (
-                        local_used.max(hub_used),
-                        hub_limit,
-                        hub_active_pc.or(local_active_pc),
-                    ),
+                    Some(hu) => {
+                        if let Some(ref reason) = hu.schedule_blocked {
+                            let pt = hu.practical_time.as_deref().unwrap_or("scheduled time");
+                            let st = hu.server_time.as_deref().unwrap_or("");
+                            if reason == "before" {
+                                return Err(format!("PRACTICAL_NOT_STARTED|{}|{}", pt, st));
+                            } else if reason == "ended" {
+                                let end_t = hu.schedule_end_time.as_deref().unwrap_or("");
+                                return Err(format!("PRACTICAL_WINDOW_ENDED|{}|{}|{}", pt, end_t, st));
+                            }
+                        }
+                        (
+                            local_used.max(hu.used_minutes),
+                            hu.daily_lab_minutes,
+                            hu.active_session_pc.or(local_active_pc),
+                        )
+                    }
                     None => (local_used, local_limit, local_active_pc),
                 };
 
@@ -2377,13 +2412,27 @@ async fn student_login(
                     detected_pc_name.as_deref(),
                     detected_pc_user.as_deref(),
                 ).await;
-                let (used, limit_opt, active_pc) = match hub_usage {
-                    Some((_, hub_used, hub_limit, hub_active_pc)) => (
-                        local_used.max(hub_used),
-                        hub_limit,
-                        hub_active_pc,
-                    ),
-                    None => (local_used, local_limit, None),
+                let (used, limit_opt, active_pc, hub_rem_secs) = match hub_usage {
+                    Some(hu) => {
+                        if let Some(ref reason) = hu.schedule_blocked {
+                            let pt = hu.practical_time.as_deref().unwrap_or("scheduled time");
+                            let st = hu.server_time.as_deref().unwrap_or("");
+                            pool.close().await;
+                            if reason == "before" {
+                                return Err(format!("PRACTICAL_NOT_STARTED|{}|{}", pt, st));
+                            } else if reason == "ended" {
+                                let end_t = hu.schedule_end_time.as_deref().unwrap_or("");
+                                return Err(format!("PRACTICAL_WINDOW_ENDED|{}|{}|{}", pt, end_t, st));
+                            }
+                        }
+                        (
+                            local_used.max(hu.used_minutes),
+                            hu.daily_lab_minutes,
+                            hu.active_session_pc,
+                            hu.remaining_seconds,
+                        )
+                    }
+                    None => (local_used, local_limit, None, None),
                 };
                 if let Some(ref other_pc) = active_pc {
                     pool.close().await;
@@ -2404,7 +2453,11 @@ async fn student_login(
                         ));
                     }
                 }
-                let rem = limit_opt.map(|limit| (limit - used).max(0) * 60);
+                let rem = match (limit_opt, hub_rem_secs) {
+                    (Some(limit), Some(hs)) => Some(hs.min((limit - used).max(0) * 60).max(0)),
+                    (Some(limit), None) => Some((limit - used).max(0) * 60),
+                    (None, _) => None,
+                };
                 (limit_opt, used, rem)
             } else {
                 (None, 0, None)
@@ -3996,6 +4049,7 @@ pub fn run() {
             }
 
             kiosk_lock::set_taskbar_visible(false);
+            kiosk_lock::start_release_shortcut_hook();
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_skip_taskbar(true);
                 let _ = win.set_fullscreen(true);

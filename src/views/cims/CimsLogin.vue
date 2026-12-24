@@ -60,6 +60,23 @@ function showSessionError(err: unknown) {
     loginStep.value = "id";
     password.value = "";
     studentInfo.value = null;
+  } else if (msg.startsWith("PRACTICAL_NOT_STARTED|")) {
+    const parts = msg.split("|");
+    const startTime = parts[1] || "scheduled time";
+    const nowTime = parts[2] ? ` (Current time: ${parts[2]})` : "";
+    loginError.value = `Your practical time starts at ${startTime}. You cannot login before your scheduled time.${nowTime}`;
+    loginStep.value = "id";
+    password.value = "";
+    studentInfo.value = null;
+  } else if (msg.startsWith("PRACTICAL_WINDOW_ENDED|")) {
+    const parts = msg.split("|");
+    const startTime = parts[1] || "";
+    const endTime = parts[2] || "";
+    const nowTime = parts[3] ? ` (Current time: ${parts[3]})` : "";
+    loginError.value = `Your practical time window (${startTime} - ${endTime}) has ended.${nowTime}`;
+    loginStep.value = "id";
+    password.value = "";
+    studentInfo.value = null;
   } else {
     loginError.value = msg;
   }

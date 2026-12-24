@@ -32,16 +32,26 @@ mod win_hook {
     const LLKHF_ALTDOWN: u32 = 0x20;
     const VK_TAB: u32 = 0x09;
     const VK_ESCAPE: u32 = 0x1B;
+    const VK_LEFT: u32 = 0x25;
+    const VK_RIGHT: u32 = 0x27;
     const VK_SNAPSHOT: u32 = 0x2C;
+    const VK_F3: u32 = 0x72;
     const VK_F4: u32 = 0x73;
     const VK_F5: u32 = 0x74;
+    const VK_F7: u32 = 0x76;
     const VK_F12: u32 = 0x7B;
     const VK_LWIN: u32 = 0x5B;
     const VK_RWIN: u32 = 0x5C;
+    const VK_C: u32 = 0x43;
+    const VK_F: u32 = 0x46;
+    const VK_G: u32 = 0x47;
     const VK_I: u32 = 0x49;
     const VK_J: u32 = 0x4A;
+    const VK_N: u32 = 0x4E;
+    const VK_O: u32 = 0x4F;
     const VK_P: u32 = 0x50;
     const VK_R: u32 = 0x52;
+    const VK_S: u32 = 0x53;
     const VK_U: u32 = 0x55;
     const VK_CONTROL: i32 = 0x11;
     const VK_SHIFT: i32 = 0x10;
@@ -81,6 +91,9 @@ mod win_hook {
         fn GetCurrentThreadId() -> u32;
         fn PostThreadMessageW(id_thread: u32, msg: u32, w_param: usize, l_param: isize) -> i32;
         fn GetAsyncKeyState(v_key: i32) -> i16;
+        fn GetForegroundWindow() -> isize;
+        fn GetWindowThreadProcessId(h_wnd: isize, lpdw_process_id: *mut u32) -> u32;
+        fn GetCurrentProcessId() -> u32;
         fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> isize;
         fn ShowWindow(h_wnd: isize, n_cmd_show: i32) -> i32;
         fn SetWindowPos(
@@ -150,6 +163,18 @@ mod win_hook {
         }
     }
 
+    fn is_self_foreground() -> bool {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg == 0 {
+                return false;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(fg, &mut pid);
+            pid != 0 && pid == GetCurrentProcessId()
+        }
+    }
+
     unsafe extern "system" fn ll_keyboard_proc(
         n_code: i32,
         w_param: usize,
@@ -160,25 +185,42 @@ mod win_hook {
             let vk = kb.vk_code;
             let ctrl_down = (GetAsyncKeyState(VK_CONTROL) as u16 & 0x8000) != 0;
             let shift_down = (GetAsyncKeyState(VK_SHIFT) as u16 & 0x8000) != 0;
+            let alt_down = (kb.flags & LLKHF_ALTDOWN) != 0;
 
             if TASKMGR_LOCKED.load(Ordering::Relaxed) && ctrl_down && shift_down && vk == VK_ESCAPE {
                 return 1;
             }
 
+            let is_browser_key = vk == VK_SNAPSHOT
+                || vk == VK_F3
+                || vk == VK_F5
+                || vk == VK_F7
+                || vk == VK_F12
+                || (alt_down && (vk == VK_LEFT || vk == VK_RIGHT))
+                || (ctrl_down
+                    && !shift_down
+                    && (vk == VK_F
+                        || vk == VK_G
+                        || vk == VK_N
+                        || vk == VK_O
+                        || vk == VK_P
+                        || vk == VK_R
+                        || vk == VK_S
+                        || vk == VK_U))
+                || (ctrl_down && shift_down && (vk == VK_C || vk == VK_I || vk == VK_J));
+
             if KIOSK_LOCKED.load(Ordering::Relaxed) {
-                let alt_down = (kb.flags & LLKHF_ALTDOWN) != 0;
                 let block = vk == VK_LWIN
                     || vk == VK_RWIN
-                    || vk == VK_SNAPSHOT
-                    || vk == VK_F5
-                    || vk == VK_F12
+                    || is_browser_key
                     || (alt_down && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4))
-                    || (ctrl_down && (vk == VK_ESCAPE || vk == VK_P || vk == VK_R || vk == VK_U))
-                    || (ctrl_down && shift_down && (vk == VK_I || vk == VK_J));
+                    || (ctrl_down && vk == VK_ESCAPE);
 
                 if block {
                     return 1;
                 }
+            } else if !cfg!(debug_assertions) && is_browser_key && is_self_foreground() {
+                return 1;
             }
         }
         CallNextHookEx(0, n_code, w_param, l_param)
@@ -258,9 +300,15 @@ pub fn set_taskbar_visible(visible: bool) {
     win_hook::set_taskbar_visible(visible);
 }
 
+pub fn start_release_shortcut_hook() {
+    if !cfg!(debug_assertions) {
+        win_hook::start_hook();
+    }
+}
+
 pub fn set_task_manager_disabled(disabled: bool) {
     TASKMGR_LOCKED.store(disabled, Ordering::SeqCst);
-    if disabled {
+    if disabled || !cfg!(debug_assertions) {
         win_hook::start_hook();
     } else if !KIOSK_LOCKED.load(Ordering::SeqCst) {
         win_hook::stop_hook();
@@ -285,7 +333,7 @@ pub fn set_kiosk_lock(app: tauri::AppHandle, locked: bool) -> Result<(), String>
         let _ = win.set_focus();
     }
 
-    if locked || TASKMGR_LOCKED.load(Ordering::SeqCst) {
+    if locked || TASKMGR_LOCKED.load(Ordering::SeqCst) || !cfg!(debug_assertions) {
         win_hook::start_hook();
     } else {
         win_hook::stop_hook();

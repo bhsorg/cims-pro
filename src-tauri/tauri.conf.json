@@ -20,7 +20,8 @@
         "backgroundColor": "#e2ebf0",
         "decorations": false,
         "center": true,
-        "fullscreen": true
+        "fullscreen": true,
+        "zoomHotkeysEnabled": false
       },
       {
         "label": "timer-bar",
@@ -34,7 +35,8 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "resizable": false,
-        "visible": false
+        "visible": false,
+        "zoomHotkeysEnabled": false
       }
     ],
     "security": {
