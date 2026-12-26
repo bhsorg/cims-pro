@@ -345,6 +345,7 @@ function handlePower() {
         <!-- Step 1: Roll No. Input -->
         <v-card v-if="loginStep === 'id'" width="320px" color="transparent" flat class="pa-2 d-flex flex-column gap-3">
           <v-text-field v-model="loginId" placeholder="Roll No." variant="solo" density="compact"
+            name="cims-roll-no" autocomplete="off" autocapitalize="off" spellcheck="false"
             class="custom-input" prepend-inner-icon="mdi-account" hide-details="auto" autofocus :disabled="lookingUp"
             @keydown.enter="handleLookup" />
 
@@ -368,6 +369,7 @@ function handlePower() {
           <div class="student-code-display mb-4">{{ studentInfo?.student_code }}</div>
 
           <v-text-field v-model="password" :type="showPassword ? 'text' : 'password'" placeholder="Password"
+            name="cims-login-pass" autocomplete="new-password" autocapitalize="off" spellcheck="false"
             variant="solo" density="compact" class="custom-input" style="width: 100%;" prepend-inner-icon="mdi-lock"
             :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'" hide-details="auto" autofocus
             :disabled="loggingIn" @click:append-inner="showPassword = !showPassword" @keydown.enter="handleLogin" />

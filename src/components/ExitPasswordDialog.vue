@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 const props = withDefaults(
   defineProps<{
     modelValue: boolean;
-    mode?: "exit" | "setup";
+    mode?: "exit" | "setup" | "logout";
   }>(),
   { mode: "exit" }
 );
@@ -13,6 +13,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: "update:modelValue", value: boolean): void;
   (e: "verified-setup"): void;
+  (e: "verified-logout"): void;
 }>();
 
 const password = ref("");
@@ -51,6 +52,8 @@ async function confirmExit() {
     closeDialog();
     if (props.mode === "setup") {
       emit("verified-setup");
+    } else if (props.mode === "logout") {
+      emit("verified-logout");
     } else {
       await invoke("exit_cims_app");
     }
@@ -67,18 +70,25 @@ async function confirmExit() {
     :model-value="modelValue"
     max-width="360"
     persistent
+    transition="none"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <v-card class="pa-4" border>
       <v-card-title class="text-subtitle-1 font-weight-bold d-flex align-center pa-0 mb-2">
         <v-icon :color="mode === 'setup' ? 'cyan' : 'error'" size="20" class="mr-2">
-          {{ mode === 'setup' ? 'mdi-cog' : 'mdi-power' }}
+          {{ mode === 'setup' ? 'mdi-cog' : mode === 'logout' ? 'mdi-logout' : 'mdi-power' }}
         </v-icon>
-        {{ mode === 'setup' ? 'Database Settings' : 'Exit CIMS Pro' }}
+        {{ mode === 'setup' ? 'Database Settings' : mode === 'logout' ? 'Confirm Logout' : 'Exit CIMS Pro' }}
       </v-card-title>
       <v-card-text class="pa-0 mb-3">
         <div class="text-caption mb-2">
-          {{ mode === 'setup' ? 'Enter Admin Password to open Database & Terminal Setup.' : 'Enter Admin Exit Password to close the application.' }}
+          {{
+            mode === 'setup'
+              ? 'Enter Admin Password to open Database & Terminal Setup.'
+              : mode === 'logout'
+                ? 'Enter Admin Password to logout from this PC.'
+                : 'Enter Admin Exit Password to close the application.'
+          }}
         </div>
         <v-text-field
           v-model="password"
@@ -107,11 +117,11 @@ async function confirmExit() {
           variant="flat"
           :color="mode === 'setup' ? 'cyan-darken-1' : 'error'"
           size="small"
-          :prepend-icon="mode === 'setup' ? 'mdi-cog' : 'mdi-power'"
+          :prepend-icon="mode === 'setup' ? 'mdi-cog' : mode === 'logout' ? 'mdi-logout' : 'mdi-power'"
           :loading="checking"
           @click="confirmExit"
         >
-          {{ mode === 'setup' ? 'Open Setup' : 'Exit App' }}
+          {{ mode === 'setup' ? 'Open Setup' : mode === 'logout' ? 'Logout' : 'Exit App' }}
         </v-btn>
       </v-card-actions>
     </v-card>

@@ -21,7 +21,8 @@
         "decorations": false,
         "center": true,
         "fullscreen": true,
-        "zoomHotkeysEnabled": false
+        "zoomHotkeysEnabled": false,
+        "generalAutofillEnabled": false
       },
       {
         "label": "timer-bar",

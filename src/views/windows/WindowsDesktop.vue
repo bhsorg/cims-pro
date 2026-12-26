@@ -17,6 +17,8 @@ import { useLabTimer } from "../../composables/useLabTimer";
 import TeacherScreen from "../cims/TeacherScreen.vue";
 
 import StudentExaminations from "../cims/StudentExaminations.vue";
+import ExitPasswordDialog from "../../components/ExitPasswordDialog.vue";
+const showLogoutPasswordDialog = ref(false);
 
 const authStore = useAuthStore();
 const showTeacherAttendance = ref(false);
@@ -1135,7 +1137,7 @@ onUnmounted(() => {
                 <v-list-item-title>Change Password</v-list-item-title>
               </v-list-item>
               <v-divider class="my-1" />
-              <v-list-item prepend-icon="mdi-logout" @click="logout">
+              <v-list-item prepend-icon="mdi-logout" @click="showLogoutPasswordDialog = true">
                 <v-list-item-title>Logout</v-list-item-title>
               </v-list-item>
             </v-list>
@@ -1482,33 +1484,6 @@ onUnmounted(() => {
             {{ feesError }}
           </div>
           <div v-else-if="studentFeeDetails" class="d-flex flex-column">
-            <!-- Fee Summary Grid -->
-            <div class="grid-summary-fees mb-4">
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Total Fee</div>
-                <div class="text-h6 font-weight-bold text-cyan-accent-2">₹{{ studentFeeDetails.summary.total_fees }}
-                </div>
-              </v-card>
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Regular Fee</div>
-                <div class="text-body-1 font-weight-bold">₹{{ studentFeeDetails.summary.regular_fee }}</div>
-              </v-card>
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Discount</div>
-                <div class="text-body-1 font-weight-bold text-orange">₹{{ studentFeeDetails.summary.discount_value }}
-                </div>
-              </v-card>
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Paid Amount</div>
-                <div class="text-h6 font-weight-bold text-green">₹{{ studentFeeDetails.summary.total_paid }}</div>
-              </v-card>
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Balance Due</div>
-                <div class="text-h6 font-weight-bold text-error">₹{{ studentFeeDetails.summary.remaining_balance }}
-                </div>
-              </v-card>
-            </div>
-
             <div class="d-flex justify-space-between mb-4 text-caption px-1">
               <div><strong>Payment Schedule:</strong> {{ studentFeeDetails.summary.payment_schedule || 'N/A' }}</div>
               <div><strong>Next Due Date:</strong> {{ studentFeeDetails.summary.next_due_date || 'N/A' }}</div>
@@ -1575,6 +1550,7 @@ onUnmounted(() => {
       </v-card>
     </v-dialog>
 
+    <ExitPasswordDialog v-model="showLogoutPasswordDialog" mode="logout" @verified-logout="logout" />
     <!-- Change Password Dialog -->
     <v-dialog v-model="showChangePasswordDialog" max-width="420px" :content-class="`window-theme-${activeThemeId}`">
       <v-card color="surface" class="border">

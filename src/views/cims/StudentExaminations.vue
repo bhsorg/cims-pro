@@ -14,7 +14,6 @@ const props = withDefaults(
   }
 );
 
-
 const emit = defineEmits<{
   (e: "update:modelValue", value: boolean): void;
 }>();
@@ -28,6 +27,7 @@ const loading = ref(false);
 const exams = ref<any[]>([]);
 const results = ref<any[]>([]);
 const errorMsg = ref("");
+const infoBanner = ref("");
 
 // Active exam taking state
 const isExamActive = ref(false);
@@ -36,13 +36,13 @@ const currentExam = ref<any>(null);
 const currentAttemptId = ref<number | null>(null);
 const questions = ref<any[]>([]);
 const currentQuestionIndex = ref(0);
-const studentAnswers = ref<Record<number, number | null>>({}); // question_id -> option_id
-const visitedQuestions = ref<Record<number, boolean>>({}); // question_id -> boolean
-const reviewQuestions = ref<Record<number, boolean>>({}); // question_id -> boolean
+const studentAnswers = ref<Record<number, number | null>>({});
+const visitedQuestions = ref<Record<number, boolean>>({});
+const reviewQuestions = ref<Record<number, boolean>>({});
 
 // Timer state
 const timerSecondsLeft = ref(0);
-let timerInterval: any = null;
+let timerInterval: ReturnType<typeof setInterval> | null = null;
 
 // Submission & Graded state
 const showSubmitConfirm = ref(false);
@@ -51,17 +51,125 @@ const showGradeCard = ref(false);
 const gradeDetails = ref<any>(null);
 const gradedQuestions = ref<any[]>([]);
 const showDetailedReview = ref(false);
+const reviewFilter = ref<"all" | "correct" | "wrong" | "skipped">("all");
 
-// Database path config
-const dbPath = computed(() => {
-  if (setupStore.dbType === "sqlite") {
-    return setupStore.sqlitePath;
-  } else {
-    return `mysql://${setupStore.mysqlUser}:${setupStore.mysqlPass}@${setupStore.mysqlHost}:${setupStore.mysqlPort}/${setupStore.mysqlDb}`;
+const dbPath = computed(() =>
+  setupStore.dbType === "sqlite"
+    ? setupStore.sqlitePath
+    : `mysql://${setupStore.mysqlUser}:${setupStore.mysqlPass}@${setupStore.mysqlHost}:${setupStore.mysqlPort}/${setupStore.mysqlDb}`
+);
+
+const currentQuestion = computed(() => questions.value[currentQuestionIndex.value] || null);
+
+const optionLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
+
+// Summary stats for Exam Center
+const pendingExamsCount = computed(() => exams.value.filter((e) => e.attempt_status !== 1).length);
+const completedExamsCount = computed(() => exams.value.filter((e) => e.attempt_status === 1).length);
+const passedResultsCount = computed(
+  () => results.value.filter((r) => String(r.passing_status).toLowerCase() === "pass").length
+);
+
+// Palette counts
+const answeredCount = computed(() =>
+  Object.values(studentAnswers.value).filter((v) => v !== null && v !== undefined).length
+);
+const reviewCount = computed(() =>
+  Object.values(reviewQuestions.value).filter((v) => v === true).length
+);
+const notAnsweredCount = computed(() =>
+  questions.value.filter(
+    (q) =>
+      visitedQuestions.value[q.id] &&
+      !reviewQuestions.value[q.id] &&
+      (studentAnswers.value[q.id] === null || studentAnswers.value[q.id] === undefined)
+  ).length
+);
+const notVisitedCount = computed(() =>
+  questions.value.filter((q) => !visitedQuestions.value[q.id]).length
+);
+const progressPercent = computed(() =>
+  questions.value.length > 0 ? Math.round((answeredCount.value / questions.value.length) * 100) : 0
+);
+
+// Timer display
+const formattedTimer = computed(() => {
+  const hrs = Math.floor(timerSecondsLeft.value / 3600);
+  const mins = Math.floor((timerSecondsLeft.value % 3600) / 60);
+  const secs = timerSecondsLeft.value % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 });
 
-// Load examinations list
+const isTimerCritical = computed(() => timerSecondsLeft.value > 0 && timerSecondsLeft.value <= 180);
+
+// Grade percentage
+const gradePercentage = computed(() => {
+  const total = Number(gradeDetails.value?.total_marks) || 0;
+  const score = Number(gradeDetails.value?.score_obtained) || 0;
+  if (total <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((score / total) * 100)));
+});
+
+const unattemptedCount = computed(() => {
+  const total = Number(gradeDetails.value?.total_questions) || 0;
+  const attempted = Number(gradeDetails.value?.attempted_questions) || 0;
+  return Math.max(0, total - attempted);
+});
+
+const filteredGradedQuestions = computed(() => {
+  return gradedQuestions.value.filter((q) => {
+    if (reviewFilter.value === "correct") return q.is_correct === 1;
+    if (reviewFilter.value === "wrong") return q.selected_option_id !== null && q.is_correct !== 1;
+    if (reviewFilter.value === "skipped") return q.selected_option_id === null;
+    return true;
+  });
+});
+
+// Helpers
+function formatDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return "N/A";
+  try {
+    const cleanStr = dateStr.replace(" ", "T");
+    const d = new Date(cleanStr);
+    if (isNaN(d.getTime())) {
+      const parts = dateStr.split(" ")[0].split("-");
+      if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
+      return dateStr;
+    }
+    const day = String(d.getDate()).padStart(2, "0");
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    return `${day}-${month}-${d.getFullYear()}`;
+  } catch {
+    return dateStr;
+  }
+}
+
+function formatDuration(minutes: number): string {
+  if (minutes >= 60) {
+    const hrs = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+  }
+  return `${minutes} min`;
+}
+
+function getScorePercent(score: number, total: number): number {
+  if (!total || total <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((score / total) * 100)));
+}
+
+function getPaletteColor(q: any, idx: number): string {
+  if (currentQuestionIndex.value === idx) return "primary";
+  if (reviewQuestions.value[q.id]) return "warning";
+  if (studentAnswers.value[q.id] !== null && studentAnswers.value[q.id] !== undefined) return "success";
+  if (visitedQuestions.value[q.id]) return "error";
+  return "surface-variant";
+}
+
+// Data loading
 async function loadExamsData() {
   if (!authStore.user?.id) return;
   loading.value = true;
@@ -72,7 +180,7 @@ async function loadExamsData() {
       dbPath: dbPath.value,
       studentId: authStore.user.id,
     });
-    exams.value = data;
+    exams.value = Array.isArray(data) ? data : [];
   } catch (err) {
     console.error("Failed to load student exams:", err);
     errorMsg.value = String(err);
@@ -81,7 +189,6 @@ async function loadExamsData() {
   }
 }
 
-// Load attempts/results list
 async function loadResultsData() {
   if (!authStore.user?.id) return;
   loading.value = true;
@@ -92,7 +199,7 @@ async function loadResultsData() {
       dbPath: dbPath.value,
       studentId: authStore.user.id,
     });
-    results.value = data;
+    results.value = Array.isArray(data) ? data : [];
   } catch (err) {
     console.error("Failed to load student exam results:", err);
     errorMsg.value = String(err);
@@ -101,64 +208,29 @@ async function loadResultsData() {
   }
 }
 
-// Date formatter helper (dd-mm-yyyy format only)
-function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return "N/A";
-  try {
-    const cleanStr = dateStr.replace(" ", "T");
-    const d = new Date(cleanStr);
-    if (isNaN(d.getTime())) {
-      const parts = dateStr.split(" ")[0].split("-");
-      if (parts.length === 3) {
-        return `${parts[2]}-${parts[1]}-${parts[0]}`;
-      }
-      return dateStr;
-    }
-    const day = String(d.getDate()).padStart(2, "0");
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const year = d.getFullYear();
-    return `${day}-${month}-${year}`;
-  } catch (e) {
-    return dateStr;
-  }
+async function refreshAll() {
+  infoBanner.value = "";
+  await Promise.all([loadExamsData(), loadResultsData()]);
 }
 
-// Format duration
-function formatDuration(minutes: number): string {
-  if (minutes >= 60) {
-    const hrs = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
-  }
-  return `${minutes} mins`;
-}
-
-// Format timer countdown helper
-const formattedTimer = computed(() => {
-  const mins = Math.floor(timerSecondsLeft.value / 60);
-  const secs = timerSecondsLeft.value % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-});
-
-// Start taking exam
+// Start / Resume exam
 async function startExam(exam: any) {
   if (!authStore.user?.id) return;
   loading.value = true;
   errorMsg.value = "";
+  infoBanner.value = "";
   try {
-    // 1. Fetch questions and options
     const qList: any = await invoke("get_exam_questions_for_student", {
       dbType: setupStore.dbType,
       dbPath: dbPath.value,
       examId: exam.id,
     });
-    
+
     if (!qList || qList.length === 0) {
-      alert("This examination does not have any questions. Please contact administrator.");
+      errorMsg.value = "This examination does not have any questions yet. Please contact your instructor.";
       return;
     }
 
-    // 2. Insert record in attempts table
     const attemptId: any = await invoke("start_exam_attempt", {
       dbType: setupStore.dbType,
       dbPath: dbPath.value,
@@ -166,13 +238,11 @@ async function startExam(exam: any) {
       examId: exam.id,
     });
 
-    // 3. Setup taking state
     currentExam.value = exam;
     currentAttemptId.value = attemptId;
     questions.value = qList;
     currentQuestionIndex.value = 0;
-    
-    // Initialize answers dictionary and helper state
+
     studentAnswers.value = {};
     visitedQuestions.value = {};
     reviewQuestions.value = {};
@@ -183,43 +253,37 @@ async function startExam(exam: any) {
     }
     visitedQuestions.value[qList[0].id] = true;
 
-    // Timer setup
-    timerSecondsLeft.value = exam.duration_minutes * 60;
-    
-    // Open active exam overlay
+    timerSecondsLeft.value = (Number(exam.duration_minutes) || 30) * 60;
     isExamActive.value = true;
-    emit("update:modelValue", false); // Close base dialog list view
-
-    // Start timer interval
+    isMinimized.value = false;
+    emit("update:modelValue", false);
     startTimer();
   } catch (err) {
     console.error("Failed to start exam:", err);
-    alert(`Error starting exam: ${err}`);
+    errorMsg.value = `Error starting exam: ${err}`;
   } finally {
     loading.value = false;
   }
 }
 
-// Timer controls
 function startTimer() {
   if (timerInterval) clearInterval(timerInterval);
   timerInterval = setInterval(() => {
     if (timerSecondsLeft.value > 0) {
       timerSecondsLeft.value--;
-      // Auto-submit at 0
       if (timerSecondsLeft.value === 0) {
-        clearInterval(timerInterval);
+        if (timerInterval) clearInterval(timerInterval);
         submitExam(true);
       }
     }
   }, 1000);
 }
 
-// Save & Submit exam
 async function submitExam(isAuto = false) {
   if (timerInterval) clearInterval(timerInterval);
   showSubmitConfirm.value = false;
   submittingExam.value = true;
+  errorMsg.value = "";
   try {
     const responsesPayload = Object.keys(studentAnswers.value).map((qIdStr) => {
       const qId = Number(qIdStr);
@@ -237,37 +301,38 @@ async function submitExam(isAuto = false) {
     });
 
     gradeDetails.value = result;
-    
-    // Fetch graded review details
+
     const reviewData: any = await invoke("get_graded_exam_results", {
       dbType: setupStore.dbType,
       dbPath: dbPath.value,
       attemptId: currentAttemptId.value,
     });
-    gradedQuestions.value = reviewData;
-
+    gradedQuestions.value = Array.isArray(reviewData) ? reviewData : [];
+    reviewFilter.value = "all";
+    showDetailedReview.value = false;
     showGradeCard.value = true;
     if (isAuto) {
-      alert("Time is up! Your examination has been automatically submitted.");
+      infoBanner.value = "Time is up! Your examination was submitted automatically.";
     }
   } catch (err) {
     console.error("Failed to submit exam:", err);
-    alert(`Error submitting exam: ${err}`);
+    errorMsg.value = `Error submitting exam: ${err}`;
   } finally {
     submittingExam.value = false;
   }
 }
 
-// Review completed results
 async function reviewExamAttempt(attempt: any) {
   loading.value = true;
+  errorMsg.value = "";
+  infoBanner.value = "";
   try {
     const reviewData: any = await invoke("get_graded_exam_results", {
       dbType: setupStore.dbType,
       dbPath: dbPath.value,
       attemptId: attempt.id,
     });
-    gradedQuestions.value = reviewData;
+    gradedQuestions.value = Array.isArray(reviewData) ? reviewData : [];
     gradeDetails.value = {
       exam_title: attempt.exam_title,
       total_questions: attempt.total_questions,
@@ -279,17 +344,18 @@ async function reviewExamAttempt(attempt: any) {
       passing_marks: attempt.passing_marks,
       passing_status: attempt.passing_status,
     };
+    reviewFilter.value = "all";
+    showDetailedReview.value = false;
     showGradeCard.value = true;
-    emit("update:modelValue", false); // Hide the exam list dialog
+    emit("update:modelValue", false);
   } catch (err) {
     console.error("Failed to fetch graded review results:", err);
-    alert(`Error loading results: ${err}`);
+    errorMsg.value = `Error loading results: ${err}`;
   } finally {
     loading.value = false;
   }
 }
 
-// Exit exam portal mode
 async function exitExamMode() {
   if (timerInterval) clearInterval(timerInterval);
   showGradeCard.value = false;
@@ -301,71 +367,56 @@ async function exitExamMode() {
   questions.value = [];
   gradeDetails.value = null;
   gradedQuestions.value = [];
-  
-  // Re-open active list
+  infoBanner.value = "";
+
   emit("update:modelValue", true);
-  await loadExamsData();
-  await loadResultsData();
+  await refreshAll();
 }
 
-async function handleMinimize() {
-  isMinimized.value = true;
+function goToQuestion(idx: number) {
+  if (idx < 0 || idx >= questions.value.length) return;
+  currentQuestionIndex.value = idx;
+  visitedQuestions.value[questions.value[idx].id] = true;
 }
 
-async function handleRestore() {
-  isMinimized.value = false;
-}
-
-// Navigation helper buttons in exam portal
 function selectOption(optionId: any) {
-  if (!currentExam.value) return;
-  const q = questions.value[currentQuestionIndex.value];
-  studentAnswers.value[q.id] = optionId;
+  if (!currentQuestion.value) return;
+  studentAnswers.value[currentQuestion.value.id] = optionId;
 }
 
 function nextQuestion() {
-  const q = questions.value[currentQuestionIndex.value];
-  visitedQuestions.value[q.id] = true;
+  if (!currentQuestion.value) return;
+  visitedQuestions.value[currentQuestion.value.id] = true;
   if (currentQuestionIndex.value < questions.value.length - 1) {
-    currentQuestionIndex.value++;
-    const nextQ = questions.value[currentQuestionIndex.value];
-    visitedQuestions.value[nextQ.id] = true;
+    goToQuestion(currentQuestionIndex.value + 1);
   }
 }
 
 function prevQuestion() {
   if (currentQuestionIndex.value > 0) {
-    currentQuestionIndex.value--;
+    goToQuestion(currentQuestionIndex.value - 1);
   }
 }
 
 function markForReview() {
-  const q = questions.value[currentQuestionIndex.value];
-  reviewQuestions.value[q.id] = !reviewQuestions.value[q.id];
+  if (!currentQuestion.value) return;
+  reviewQuestions.value[currentQuestion.value.id] = !reviewQuestions.value[currentQuestion.value.id];
 }
 
 function clearResponse() {
-  const q = questions.value[currentQuestionIndex.value];
-  studentAnswers.value[q.id] = null;
+  if (!currentQuestion.value) return;
+  studentAnswers.value[currentQuestion.value.id] = null;
 }
 
-// Calculate progress values
-const answeredCount = computed(() => {
-  return Object.values(studentAnswers.value).filter((v) => v !== null).length;
-});
-
-const reviewCount = computed(() => {
-  return Object.values(reviewQuestions.value).filter((v) => v === true).length;
-});
-
-// Watch modelValue to load data when opened
-watch(() => props.modelValue, (newVal) => {
-  if (newVal) {
-    activeTab.value = props.defaultTab;
-    loadExamsData();
-    loadResultsData();
+watch(
+  () => props.modelValue,
+  (newVal) => {
+    if (newVal) {
+      activeTab.value = props.defaultTab;
+      refreshAll();
+    }
   }
-});
+);
 
 onUnmounted(() => {
   if (timerInterval) clearInterval(timerInterval);
@@ -374,191 +425,245 @@ onUnmounted(() => {
 
 <template>
   <div>
-    <!-- Main base dialog showing list of exams & results -->
+    <!-- Main Examination Center Dialog -->
     <v-dialog
       :model-value="props.modelValue"
       @update:model-value="emit('update:modelValue', $event)"
-      max-width="850px"
+      max-width="920px"
       persistent
+      transition="none"
     >
-      <v-card class="rounded-0 border-thin">
+      <v-card class="rounded-0 exam-border" color="surface">
+        <!-- Header -->
         <v-card-title class="bg-primary text-white d-flex align-center justify-space-between px-4 py-3">
           <div class="d-flex align-center">
-            <v-icon icon="mdi-file-document-multiple-outline" class="mr-2"></v-icon>
-            <span class="font-weight-medium">Student Examination Center</span>
+            <v-icon icon="mdi-school-outline" class="mr-2" size="22" />
+            <div>
+              <div class="text-subtitle-1 font-weight-bold" style="line-height: 1.2;">Student Examination Center</div>
+              <div class="text-caption" style="opacity: 0.85;">View assigned exams, attempt tests &amp; review results</div>
+            </div>
           </div>
-          <v-btn icon="mdi-close" variant="text" color="white" density="comfortable" @click="emit('update:modelValue', false)"></v-btn>
+          <v-btn
+            icon="mdi-close"
+            variant="text"
+            color="white"
+            density="comfortable"
+            @click="emit('update:modelValue', false)"
+          />
         </v-card-title>
 
-        <v-tabs v-model="activeTab" color="primary" class="border-bottom">
-          <v-tab value="exams" prepend-icon="mdi-file-document-edit-outline">Active Exams</v-tab>
-          <v-tab value="results" prepend-icon="mdi-trophy-outline">My Results</v-tab>
+        <!-- Summary Strip -->
+        <div class="exam-summary-strip px-4 py-3 exam-border-b">
+          <v-row dense>
+            <v-col cols="6" sm="3">
+              <div class="stat-pill exam-border pa-2 text-center">
+                <div class="text-caption text-medium-emphasis">Total Exams</div>
+                <div class="text-subtitle-1 font-weight-bold">{{ exams.length }}</div>
+              </div>
+            </v-col>
+            <v-col cols="6" sm="3">
+              <div class="stat-pill exam-border pa-2 text-center">
+                <div class="text-caption text-medium-emphasis">Pending</div>
+                <div class="text-subtitle-1 font-weight-bold text-warning">{{ pendingExamsCount }}</div>
+              </div>
+            </v-col>
+            <v-col cols="6" sm="3">
+              <div class="stat-pill exam-border pa-2 text-center">
+                <div class="text-caption text-medium-emphasis">Completed</div>
+                <div class="text-subtitle-1 font-weight-bold text-primary">{{ completedExamsCount }}</div>
+              </div>
+            </v-col>
+            <v-col cols="6" sm="3">
+              <div class="stat-pill exam-border pa-2 text-center">
+                <div class="text-caption text-medium-emphasis">Passed</div>
+                <div class="text-subtitle-1 font-weight-bold text-success">{{ passedResultsCount }}</div>
+              </div>
+            </v-col>
+          </v-row>
+        </div>
+
+        <v-tabs v-model="activeTab" color="primary" class="exam-border-b" density="comfortable">
+          <v-tab value="exams" prepend-icon="mdi-file-document-edit-outline">
+            Active Exams ({{ exams.length }})
+          </v-tab>
+          <v-tab value="results" prepend-icon="mdi-trophy-outline">
+            My Results ({{ results.length }})
+          </v-tab>
         </v-tabs>
 
-        <v-card-text class="pa-4" style="min-height: 350px;">
-          <!-- Error feedback -->
-          <v-alert v-if="errorMsg" type="error" variant="flat" class="mb-4 rounded-0" density="comfortable">
+        <v-card-text class="pa-4" style="min-height: 320px; max-height: 55vh; overflow-y: auto;">
+          <v-alert
+            v-if="errorMsg"
+            type="error"
+            variant="tonal"
+            density="compact"
+            closable
+            class="mb-3 rounded-0"
+            @click:close="errorMsg = ''"
+          >
             {{ errorMsg }}
           </v-alert>
 
-          <!-- Loading state -->
-          <div v-if="loading" class="d-flex align-center justify-center flex-column py-10">
-            <v-progress-circular indeterminate color="primary" class="mb-2"></v-progress-circular>
-            <span class="text-caption text-medium-emphasis">Fetching examination schedules...</span>
+          <div v-if="loading" class="d-flex align-center justify-center flex-column py-12">
+            <v-progress-circular indeterminate color="primary" size="32" width="3" class="mb-2" />
+            <span class="text-caption text-medium-emphasis">Loading examinations...</span>
           </div>
 
-          <div v-else>
+          <v-window v-else v-model="activeTab" :touch="false">
             <!-- Tab 1: Active Exams -->
-            <v-window v-model="activeTab">
-              <v-window-item value="exams">
-                <div v-if="exams.length === 0" class="d-flex align-center justify-center flex-column py-10 text-center">
-                  <v-icon icon="mdi-file-document-outline" size="48" color="grey-lighten-1" class="mb-2"></v-icon>
-                  <div class="text-subtitle-1 font-weight-bold text-medium-emphasis">No Scheduled Exams</div>
-                  <div class="text-caption text-medium-emphasis">You do not have any active examinations assigned at this moment.</div>
-                </div>
+            <v-window-item value="exams">
+              <div v-if="exams.length === 0" class="d-flex align-center justify-center flex-column py-10 text-center">
+                <v-icon icon="mdi-file-document-outline" size="44" color="grey" class="mb-2" />
+                <div class="text-subtitle-2 font-weight-bold">No Scheduled Exams</div>
+                <div class="text-caption text-medium-emphasis">You do not have any active examinations assigned right now.</div>
+              </div>
 
-                <v-table v-else hover class="border-thin">
-                  <thead>
-                    <tr>
-                      <th class="text-left font-weight-bold">Exam Title</th>
-                      <th class="text-center font-weight-bold">Total Marks</th>
-                      <th class="text-center font-weight-bold">Passing Marks</th>
-                      <th class="text-center font-weight-bold">Duration</th>
-                      <th class="text-center font-weight-bold">Status</th>
-                      <th class="text-right font-weight-bold">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="exam in exams" :key="exam.id">
-                      <td class="font-weight-medium">{{ exam.exam_title }}</td>
-                      <td class="text-center">{{ exam.total_marks }} Marks</td>
-                      <td class="text-center">{{ exam.passing_marks }} Marks</td>
-                      <td class="text-center">{{ formatDuration(exam.duration_minutes) }}</td>
-                      <td class="text-center">
-                        <v-chip
-                          v-if="exam.attempt_status === 1"
-                          color="success"
-                          size="small"
-                          label
-                          variant="flat"
-                        >
-                          Completed
-                        </v-chip>
-                        <v-chip
-                          v-else-if="exam.attempt_status === 0"
-                          color="warning"
-                          size="small"
-                          label
-                          variant="flat"
-                        >
-                          In Progress
-                        </v-chip>
-                        <v-chip
-                          v-else
-                          color="grey"
-                          size="small"
-                          label
-                          variant="flat"
-                        >
-                          Not Attempted
-                        </v-chip>
-                      </td>
-                      <td class="text-right">
-                        <v-btn
-                          v-if="exam.attempt_status === 1"
-                          color="primary"
-                          variant="outlined"
-                          size="small"
-                          prepend-icon="mdi-eye-outline"
-                          @click="reviewExamAttempt(exam)"
-                        >
-                          Result
-                        </v-btn>
-                        <v-btn
-                          v-else-if="exam.attempt_status === 0"
-                          color="warning"
-                          size="small"
-                          prepend-icon="mdi-play-outline"
-                          @click="startExam(exam)"
-                        >
-                          Resume
-                        </v-btn>
-                        <v-btn
-                          v-else
-                          color="success"
-                          size="small"
-                          prepend-icon="mdi-pencil-outline"
-                          @click="startExam(exam)"
-                        >
-                          Start Exam
-                        </v-btn>
-                      </td>
-                    </tr>
-                  </tbody>
-                </v-table>
-              </v-window-item>
+              <v-table v-else hover density="comfortable" class="exam-border">
+                <thead>
+                  <tr>
+                    <th class="text-left font-weight-bold">Exam Title</th>
+                    <th class="text-center font-weight-bold">Marks</th>
+                    <th class="text-center font-weight-bold">Pass</th>
+                    <th class="text-center font-weight-bold">Duration</th>
+                    <th class="text-center font-weight-bold">Status</th>
+                    <th class="text-right font-weight-bold">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="exam in exams" :key="exam.id">
+                    <td class="font-weight-medium py-2">
+                      <div>{{ exam.exam_title }}</div>
+                      <div v-if="exam.course_name" class="text-caption text-medium-emphasis">{{ exam.course_name }}</div>
+                    </td>
+                    <td class="text-center">{{ exam.total_marks }}</td>
+                    <td class="text-center">{{ exam.passing_marks }}</td>
+                    <td class="text-center">
+                      <v-icon icon="mdi-clock-outline" size="14" class="mr-1" />{{ formatDuration(exam.duration_minutes) }}
+                    </td>
+                    <td class="text-center">
+                      <v-chip v-if="exam.attempt_status === 1" color="success" size="x-small" label variant="flat">
+                        Completed
+                      </v-chip>
+                      <v-chip v-else-if="exam.attempt_status === 0" color="warning" size="x-small" label variant="flat">
+                        In Progress
+                      </v-chip>
+                      <v-chip v-else color="grey" size="x-small" label variant="tonal">
+                        Not Attempted
+                      </v-chip>
+                    </td>
+                    <td class="text-right">
+                      <v-btn
+                        v-if="exam.attempt_status === 1"
+                        color="primary"
+                        variant="outlined"
+                        size="x-small"
+                        class="rounded-0"
+                        prepend-icon="mdi-eye-outline"
+                        @click="reviewExamAttempt(exam)"
+                      >
+                        Result
+                      </v-btn>
+                      <v-btn
+                        v-else-if="exam.attempt_status === 0"
+                        color="warning"
+                        variant="flat"
+                        size="x-small"
+                        class="rounded-0"
+                        prepend-icon="mdi-play-outline"
+                        @click="startExam(exam)"
+                      >
+                        Resume
+                      </v-btn>
+                      <v-btn
+                        v-else
+                        color="success"
+                        variant="flat"
+                        size="x-small"
+                        class="rounded-0"
+                        prepend-icon="mdi-pencil-outline"
+                        @click="startExam(exam)"
+                      >
+                        Start Exam
+                      </v-btn>
+                    </td>
+                  </tr>
+                </tbody>
+              </v-table>
+            </v-window-item>
 
-              <!-- Tab 2: My Results -->
-              <v-window-item value="results">
-                <div v-if="results.length === 0" class="d-flex align-center justify-center flex-column py-10 text-center">
-                  <v-icon icon="mdi-trophy-outline" size="48" color="grey-lighten-1" class="mb-2"></v-icon>
-                  <div class="text-subtitle-1 font-weight-bold text-medium-emphasis">No Results Found</div>
-                  <div class="text-caption text-medium-emphasis">Your graded exam attempts list is empty. Complete an exam to see your scorecard here.</div>
-                </div>
+            <!-- Tab 2: My Results -->
+            <v-window-item value="results">
+              <div v-if="results.length === 0" class="d-flex align-center justify-center flex-column py-10 text-center">
+                <v-icon icon="mdi-trophy-outline" size="44" color="grey" class="mb-2" />
+                <div class="text-subtitle-2 font-weight-bold">No Results Yet</div>
+                <div class="text-caption text-medium-emphasis">Complete an exam to view your scorecard and answer review here.</div>
+              </div>
 
-                <v-table v-else hover class="border-thin">
-                  <thead>
-                    <tr>
-                      <th class="text-left font-weight-bold">Exam Title</th>
-                      <th class="text-center font-weight-bold">Attempt Date</th>
-                      <th class="text-center font-weight-bold">Marks Scored</th>
-                      <th class="text-center font-weight-bold">Passing Status</th>
-                      <th class="text-right font-weight-bold">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="res in results" :key="res.id">
-                      <td class="font-weight-medium">{{ res.exam_title }}</td>
-                      <td class="text-center">{{ formatDate(res.start_time) }}</td>
-                      <td class="text-center font-weight-bold">
-                        {{ res.score_obtained }} / {{ res.total_marks }}
-                      </td>
-                      <td class="text-center">
-                        <v-chip
-                          :color="res.passing_status === 'pass' ? 'success' : 'error'"
-                          size="small"
-                          label
-                          variant="flat"
-                          class="text-uppercase"
-                        >
-                          {{ res.passing_status }}
-                        </v-chip>
-                      </td>
-                      <td class="text-right">
-                        <v-btn
-                          color="primary"
-                          variant="outlined"
-                          size="small"
-                          prepend-icon="mdi-magnify"
-                          @click="reviewExamAttempt(res)"
-                        >
-                          Review Answers
-                        </v-btn>
-                      </td>
-                    </tr>
-                  </tbody>
-                </v-table>
-              </v-window-item>
-            </v-window>
-          </div>
+              <v-table v-else hover density="comfortable" class="exam-border">
+                <thead>
+                  <tr>
+                    <th class="text-left font-weight-bold">Exam Title</th>
+                    <th class="text-center font-weight-bold">Date</th>
+                    <th class="text-center font-weight-bold">Score</th>
+                    <th class="text-center font-weight-bold">%</th>
+                    <th class="text-center font-weight-bold">Status</th>
+                    <th class="text-right font-weight-bold">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="res in results" :key="res.id">
+                    <td class="font-weight-medium py-2">{{ res.exam_title }}</td>
+                    <td class="text-center">{{ formatDate(res.start_time) }}</td>
+                    <td class="text-center font-weight-bold">{{ res.score_obtained }} / {{ res.total_marks }}</td>
+                    <td class="text-center">{{ getScorePercent(res.score_obtained, res.total_marks) }}%</td>
+                    <td class="text-center">
+                      <v-chip
+                        :color="res.passing_status === 'pass' ? 'success' : 'error'"
+                        size="x-small"
+                        label
+                        variant="flat"
+                        class="text-uppercase"
+                      >
+                        {{ res.passing_status }}
+                      </v-chip>
+                    </td>
+                    <td class="text-right">
+                      <v-btn
+                        color="primary"
+                        variant="outlined"
+                        size="x-small"
+                        class="rounded-0"
+                        prepend-icon="mdi-magnify"
+                        @click="reviewExamAttempt(res)"
+                      >
+                        Review
+                      </v-btn>
+                    </td>
+                  </tr>
+                </tbody>
+              </v-table>
+            </v-window-item>
+          </v-window>
         </v-card-text>
 
-        <v-card-actions class="bg-grey-lighten-4 px-4 py-3 justify-end border-top">
+        <v-card-actions class="px-4 py-3 d-flex justify-space-between exam-border-t">
+          <v-btn
+            variant="outlined"
+            color="primary"
+            size="small"
+            class="rounded-0"
+            prepend-icon="mdi-refresh"
+            :disabled="loading"
+            @click="refreshAll"
+          >
+            Refresh
+          </v-btn>
           <v-btn
             color="grey-darken-1"
             variant="flat"
-            prepend-icon="mdi-close"
+            size="small"
             class="rounded-0"
+            prepend-icon="mdi-close"
             @click="emit('update:modelValue', false)"
           >
             Close
@@ -567,146 +672,193 @@ onUnmounted(() => {
       </v-card>
     </v-dialog>
 
-    <!-- Minimized bar -->
+    <!-- Minimized Exam Bar -->
     <div v-if="isExamActive && isMinimized" class="exam-minimized-bar">
       <v-btn
         color="success"
         variant="flat"
         size="small"
+        class="rounded-0"
         prepend-icon="mdi-file-document-edit-outline"
-        @click="handleRestore"
+        @click="isMinimized = false"
       >
-        Exam in Progress: {{ currentExam?.exam_title }} — Resume
+        {{ currentExam?.exam_title }} ({{ formattedTimer }}) — Resume
       </v-btn>
     </div>
 
-    <!-- PREMIUM FULL-SCREEN EXAMINATION PORTAL COVER -->
+    <!-- Full-Screen Flat Exam Portal -->
     <div
       v-else-if="isExamActive && !isMinimized"
-      class="exam-fullscreen-portal bg-grey-darken-4 text-white"
+      class="exam-fullscreen-portal bg-surface"
     >
-      <!-- Top header bar -->
-      <header class="exam-header px-6 py-3 bg-grey-darken-3 border-bottom d-flex align-center justify-space-between">
-        <div class="d-flex align-center">
-          <v-icon icon="mdi-file-document-edit" color="success" class="mr-3" size="28"></v-icon>
-          <div>
-            <h1 class="text-h6 font-weight-bold mb-0">{{ currentExam?.exam_title }}</h1>
-            <span class="text-caption text-grey-lighten-1">Student Exam Portal — Running in Protected Mode</span>
+      <!-- Top Header -->
+      <header class="exam-header px-5 bg-surface exam-border-b d-flex align-center justify-space-between">
+        <div class="d-flex align-center" style="min-width: 0;">
+          <v-icon icon="mdi-file-document-edit-outline" color="primary" class="mr-3" size="24" />
+          <div style="min-width: 0;">
+            <div class="text-subtitle-1 font-weight-bold text-truncate">{{ currentExam?.exam_title }}</div>
+            <div class="text-caption text-medium-emphasis">
+              Answered {{ answeredCount }} / {{ questions.length }} ({{ progressPercent }}%)
+            </div>
           </div>
         </div>
 
-        <div class="d-flex align-center">
-          <!-- Countdown Timer -->
-          <div class="d-flex align-center mr-6 px-4 py-2 bg-grey-darken-4 rounded border-thin" :class="{'text-error border-error animate-pulse': timerSecondsLeft < 180}">
-            <v-icon icon="mdi-clock-outline" class="mr-2" size="20"></v-icon>
-            <span class="text-h6 font-weight-bold font-mono">{{ formattedTimer }}</span>
+        <div class="d-flex align-center ga-2">
+          <!-- Flat Timer Box -->
+          <div
+            class="timer-box d-flex align-center px-3 py-1 exam-border"
+            :class="isTimerCritical ? 'border-error text-error' : ''"
+          >
+            <v-icon :icon="isTimerCritical ? 'mdi-timer-alert-outline' : 'mdi-clock-outline'" class="mr-2" size="18" />
+            <span class="text-subtitle-1 font-weight-bold font-mono">{{ formattedTimer }}</span>
           </div>
 
-          <!-- Minimize button -->
           <v-btn
             size="small"
-            variant="flat"
-            color="grey-darken-4"
+            variant="outlined"
+            color="grey-darken-1"
+            class="rounded-0"
             icon="mdi-window-minimize"
-            class="mr-3"
-            @click="handleMinimize"
+            title="Minimize Exam"
+            @click="isMinimized = true"
           />
 
           <v-btn
             color="success"
             variant="flat"
-            prepend-icon="mdi-checkbox-marked-circle-outline"
+            size="small"
+            prepend-icon="mdi-check-circle-outline"
             class="rounded-0 font-weight-bold"
             @click="showSubmitConfirm = true"
           >
-            Submit Examination
+            Submit Exam
           </v-btn>
         </div>
       </header>
 
-      <!-- Main portal content split -->
+      <!-- Flat Progress Line -->
+      <v-progress-linear
+        :model-value="progressPercent"
+        color="primary"
+        height="4"
+      />
+
+      <!-- Split Body -->
       <main class="exam-main-container d-flex">
-        <!-- Left Side: Question Pane -->
-        <section class="exam-question-pane pa-6 d-flex flex-column justify-space-between flex-grow-1">
-          <div v-if="questions.length > 0">
-            <!-- Question Meta Header -->
-            <div class="d-flex align-center justify-space-between pb-3 border-bottom mb-5">
-              <span class="text-subtitle-1 font-weight-bold text-grey-lighten-2">
-                Question <span class="text-white">{{ currentQuestionIndex + 1 }}</span> of {{ questions.length }}
-              </span>
-              <div class="d-flex align-center">
-                <v-chip color="info" label size="small" variant="outlined" class="mr-2">
-                  Marks: +{{ questions[currentQuestionIndex].marks_override || questions[currentQuestionIndex].default_marks }}
+        <!-- Left: Question Pane -->
+        <section class="exam-question-pane pa-5 d-flex flex-column flex-grow-1">
+          <v-alert
+            v-if="errorMsg"
+            type="error"
+            variant="tonal"
+            density="compact"
+            closable
+            class="mb-3 rounded-0"
+            @click:close="errorMsg = ''"
+          >
+            {{ errorMsg }}
+          </v-alert>
+
+          <div v-if="currentQuestion" class="flex-grow-1">
+            <!-- Meta Bar -->
+            <div class="d-flex align-center justify-space-between pb-3 exam-border-b mb-4 flex-wrap ga-2">
+              <div class="d-flex align-center ga-2">
+                <v-chip color="primary" size="small" label variant="flat" class="font-weight-bold">
+                  Q {{ currentQuestionIndex + 1 }} / {{ questions.length }}
                 </v-chip>
-                <v-chip color="error" label size="small" variant="outlined" v-if="questions[currentQuestionIndex].negative_marks > 0">
-                  Negative: -{{ questions[currentQuestionIndex].negative_marks }}
+                <v-chip
+                  v-if="reviewQuestions[currentQuestion.id]"
+                  color="warning"
+                  size="small"
+                  label
+                  variant="flat"
+                  prepend-icon="mdi-bookmark"
+                >
+                  Marked for Review
+                </v-chip>
+              </div>
+              <div class="d-flex align-center ga-2">
+                <v-chip color="success" label size="small" variant="tonal">
+                  +{{ currentQuestion.marks_override || currentQuestion.default_marks }} Marks
+                </v-chip>
+                <v-chip
+                  v-if="currentQuestion.negative_marks > 0"
+                  color="error"
+                  label
+                  size="small"
+                  variant="tonal"
+                >
+                  -{{ currentQuestion.negative_marks }} Negative
                 </v-chip>
               </div>
             </div>
 
             <!-- Question Text -->
-            <div class="question-text-content mb-6">
-              <div class="text-h5 font-weight-medium text-white mb-3" style="line-height: 1.4;">
-                {{ questions[currentQuestionIndex].question_text }}
+            <div class="question-text-content mb-5">
+              <div class="text-h6 font-weight-bold mb-2" style="line-height: 1.45;">
+                {{ currentQuestion.question_text }}
               </div>
               <div
-                v-if="questions[currentQuestionIndex].question_text_secondary"
-                class="text-h6 font-weight-regular text-grey-lighten-1 border-top-dashed pt-3 mt-3"
-                style="line-height: 1.4;"
+                v-if="currentQuestion.question_text_secondary"
+                class="text-body-1 text-medium-emphasis pt-2 mt-2 exam-border-t-dashed"
+                style="line-height: 1.45;"
               >
-                {{ questions[currentQuestionIndex].question_text_secondary }}
+                {{ currentQuestion.question_text_secondary }}
               </div>
             </div>
 
-            <!-- Question Attachment Image if exists -->
-            <div v-if="questions[currentQuestionIndex].attachment_url" class="mb-6">
+            <!-- Attachment -->
+            <div v-if="currentQuestion.attachment_url" class="mb-5">
               <v-img
-                :src="questions[currentQuestionIndex].attachment_url"
-                max-height="250"
+                :src="currentQuestion.attachment_url"
+                max-height="240"
                 contain
-                class="border-thin bg-black rounded"
-              ></v-img>
+                class="exam-border"
+              />
             </div>
 
-            <!-- Options List (MCQ Single Choice) -->
-            <div class="question-options-list">
-              <v-radio-group
-                :model-value="studentAnswers[questions[currentQuestionIndex].id]"
-                @update:model-value="selectOption($event)"
-                hide-details
-                class="mt-0"
+            <!-- Options -->
+            <v-radio-group
+              :model-value="studentAnswers[currentQuestion.id]"
+              @update:model-value="selectOption($event)"
+              hide-details
+              class="mt-0"
+            >
+              <div
+                v-for="(opt, oIdx) in currentQuestion.options"
+                :key="opt.id"
+                class="option-card d-flex align-center px-3 py-3 mb-2 exam-border"
+                :class="{ 'option-selected': studentAnswers[currentQuestion.id] === opt.id }"
+                @click="selectOption(opt.id)"
               >
-                <div v-for="opt in questions[currentQuestionIndex].options" :key="opt.id" class="mb-3">
-                  <v-card
-                    variant="flat"
-                    class="rounded-0 border-thin text-white"
-                    :color="studentAnswers[questions[currentQuestionIndex].id] === opt.id ? 'grey-darken-2' : 'grey-darken-3'"
-                    ripple
-                    @click="selectOption(opt.id)"
-                    style="cursor: pointer;"
-                  >
-                    <div class="d-flex align-center px-4 py-3">
-                      <v-radio :value="opt.id" color="success" class="mr-2" hide-details></v-radio>
-                      <div class="flex-grow-1">
-                        <div class="text-subtitle-1">{{ opt.option_text }}</div>
-                        <div v-if="opt.option_text_secondary" class="text-body-2 text-grey-lighten-1 border-top-dashed pt-1 mt-1">
-                          {{ opt.option_text_secondary }}
-                        </div>
-                      </div>
-                    </div>
-                  </v-card>
+                <div
+                  class="option-badge mr-3 font-weight-bold"
+                  :class="studentAnswers[currentQuestion.id] === opt.id ? 'bg-primary text-white' : 'bg-surface-variant'"
+                >
+                  {{ optionLetters[oIdx] || oIdx + 1 }}
                 </div>
-              </v-radio-group>
-            </div>
+                <v-radio :value="opt.id" color="primary" class="mr-1" hide-details density="compact" />
+                <div class="flex-grow-1">
+                  <div class="text-body-1 font-weight-medium">{{ opt.option_text }}</div>
+                  <div
+                    v-if="opt.option_text_secondary"
+                    class="text-body-2 text-medium-emphasis pt-1 mt-1 exam-border-t-dashed"
+                  >
+                    {{ opt.option_text_secondary }}
+                  </div>
+                </div>
+              </div>
+            </v-radio-group>
           </div>
 
-          <!-- Bottom Navigation Controls -->
-          <footer class="exam-question-footer border-top pt-5 d-flex align-center justify-space-between mt-auto">
-            <div class="d-flex">
+          <!-- Footer Controls -->
+          <footer class="exam-question-footer exam-border-t pt-4 mt-4 d-flex align-center justify-space-between flex-wrap ga-2">
+            <div class="d-flex ga-2 flex-wrap">
               <v-btn
                 variant="outlined"
-                color="grey-lighten-1"
-                class="rounded-0 mr-3"
+                color="grey-darken-1"
+                size="small"
+                class="rounded-0"
                 prepend-icon="mdi-arrow-left"
                 :disabled="currentQuestionIndex === 0"
                 @click="prevQuestion"
@@ -714,101 +866,100 @@ onUnmounted(() => {
                 Previous
               </v-btn>
               <v-btn
-                variant="outlined"
+                :variant="currentQuestion && reviewQuestions[currentQuestion.id] ? 'flat' : 'outlined'"
                 color="warning"
-                class="rounded-0 mr-3"
+                size="small"
+                class="rounded-0"
                 prepend-icon="mdi-bookmark-outline"
                 @click="markForReview"
               >
-                {{ reviewQuestions[questions[currentQuestionIndex].id] ? 'Unmark Review' : 'Mark for Review' }}
+                {{ currentQuestion && reviewQuestions[currentQuestion.id] ? "Unmark Review" : "Mark Review" }}
               </v-btn>
               <v-btn
-                variant="text"
-                color="grey-lighten-2"
+                variant="outlined"
+                color="error"
+                size="small"
                 class="rounded-0"
-                prepend-icon="mdi-trash-can-outline"
+                prepend-icon="mdi-close-circle-outline"
+                :disabled="!currentQuestion || studentAnswers[currentQuestion.id] === null"
                 @click="clearResponse"
               >
-                Clear Response
+                Clear
               </v-btn>
             </div>
 
             <v-btn
-              color="success"
+              color="primary"
               variant="flat"
-              class="rounded-0"
-              append-icon="mdi-arrow-right"
+              size="small"
+              class="rounded-0 font-weight-bold"
+              :append-icon="currentQuestionIndex === questions.length - 1 ? 'mdi-content-save-outline' : 'mdi-arrow-right'"
               @click="nextQuestion"
             >
-              {{ currentQuestionIndex === questions.length - 1 ? 'Save Response' : 'Save & Next' }}
+              {{ currentQuestionIndex === questions.length - 1 ? "Save" : "Save & Next" }}
             </v-btn>
           </footer>
         </section>
 
-        <!-- Right Side: Sidebar Navigation Palette -->
-        <aside class="exam-sidebar-pane pa-6 bg-grey-darken-3 border-left d-flex flex-column">
-          <!-- Student Info Card -->
-          <div class="student-info-section d-flex align-center pb-4 border-bottom mb-5">
-            <v-avatar size="48" class="mr-3 bg-grey-darken-4">
-              <v-icon icon="mdi-account" color="grey"></v-icon>
+        <!-- Right: Question Palette Sidebar -->
+        <aside class="exam-sidebar-pane pa-4 exam-border-l d-flex flex-column">
+          <!-- Student Info -->
+          <div class="d-flex align-center pb-3 exam-border-b mb-3">
+            <v-avatar size="40" color="primary" class="mr-3">
+              <v-icon icon="mdi-account" color="white" size="22" />
             </v-avatar>
-            <div>
-              <div class="text-subtitle-1 font-weight-bold text-white">{{ authStore.user?.first_name }} {{ authStore.user?.last_name }}</div>
-              <div class="text-caption text-grey-lighten-1">Roll No: {{ authStore.user?.student_code }}</div>
+            <div style="min-width: 0;">
+              <div class="text-body-2 font-weight-bold text-truncate">
+                {{ authStore.user?.first_name }} {{ authStore.user?.last_name }}
+              </div>
+              <div class="text-caption text-medium-emphasis">
+                Roll: {{ authStore.user?.student_code || "N/A" }}
+              </div>
             </div>
           </div>
 
-          <!-- Question Grid Palette -->
-          <div class="flex-grow-1 overflow-y-auto mb-5">
-            <h3 class="text-subtitle-2 font-weight-bold text-grey-lighten-2 mb-3">Question Navigation Palette</h3>
-            
+          <!-- Palette Grid -->
+          <div class="flex-grow-1 overflow-y-auto mb-3">
+            <div class="text-caption font-weight-bold text-uppercase text-medium-emphasis mb-2">
+              Question Palette
+            </div>
             <div class="question-grid">
               <v-btn
                 v-for="(q, idx) in questions"
                 :key="q.id"
-                variant="flat"
+                :variant="currentQuestionIndex === idx ? 'flat' : getPaletteColor(q, idx) === 'surface-variant' ? 'outlined' : 'flat'"
                 size="small"
-                min-width="40"
-                height="40"
-                class="grid-btn font-weight-bold"
-                :color="
-                  currentQuestionIndex === idx
-                    ? 'white'
-                    : reviewQuestions[q.id]
-                    ? 'warning'
-                    : studentAnswers[q.id] !== null
-                    ? 'success'
-                    : visitedQuestions[q.id]
-                    ? 'error'
-                    : 'grey-darken-2'
-                "
-                :class="currentQuestionIndex === idx ? 'text-black border-thin-glow' : 'text-white'"
-                @click="currentQuestionIndex = idx; visitedQuestions[q.id] = true;"
+                height="36"
+                class="grid-btn font-weight-bold rounded-0"
+                :color="getPaletteColor(q, idx)"
+                @click="goToQuestion(idx)"
               >
                 {{ idx + 1 }}
               </v-btn>
             </div>
           </div>
 
-          <!-- Legends -->
-          <div class="legend-section border-top pt-4">
-            <h4 class="text-caption font-weight-bold text-grey-lighten-2 mb-2">Navigation Legends</h4>
-            <div class="d-flex flex-column gap-2 text-caption">
+          <!-- Legend with Live Counts -->
+          <div class="exam-border-t pt-3">
+            <div class="text-caption font-weight-bold text-uppercase text-medium-emphasis mb-2">
+              Legend
+            </div>
+            <div class="legend-grid text-caption">
               <div class="d-flex align-center">
-                <span class="legend-color-box bg-success mr-2"></span>
+                <span class="legend-color-box bg-success mr-2" />
                 <span>Answered ({{ answeredCount }})</span>
               </div>
               <div class="d-flex align-center">
-                <span class="legend-color-box bg-error mr-2"></span>
-                <span>Not Answered</span>
+                <span class="legend-color-box bg-error mr-2" />
+                <span>Not Answered ({{ notAnsweredCount }})</span>
               </div>
               <div class="d-flex align-center">
-                <span class="legend-color-box bg-warning mr-2"></span>
-                <span>Marked for Review ({{ reviewCount }})</span>
+                <span class="legend-color-box bg-warning mr-2" />
+                <span>Review ({{ reviewCount }})</span>
               </div>
               <div class="d-flex align-center">
-                <span class="legend-color-box bg-grey-darken-2 mr-2"></span>
-                <span>Not Visited</span>
+                <span class="legend-color-box bg-surface-variant exam-border mr-2" />
+                <span>Not Visited ({{ notVisitedCount }})</span>
               </div>
             </div>
           </div>
@@ -816,45 +967,49 @@ onUnmounted(() => {
       </main>
     </div>
 
-    <!-- SUBMIT CONFIRMATION MODAL -->
-    <v-dialog v-model="showSubmitConfirm" max-width="450px" persistent>
-      <v-card class="rounded-0 border-thin">
+    <!-- Submit Confirmation Modal -->
+    <v-dialog v-model="showSubmitConfirm" max-width="440px" persistent transition="none">
+      <v-card class="rounded-0 exam-border">
         <v-card-title class="bg-warning text-white px-4 py-3 d-flex align-center">
-          <v-icon icon="mdi-alert-circle-outline" class="mr-2"></v-icon>
-          <span class="font-weight-medium">Submit Examination?</span>
+          <v-icon icon="mdi-alert-circle-outline" class="mr-2" size="20" />
+          <span class="text-subtitle-1 font-weight-bold">Submit Examination?</span>
         </v-card-title>
-        
+
         <v-card-text class="pa-4">
-          <div class="text-body-1 mb-3 font-weight-medium">Are you sure you want to end and submit your examination?</div>
-          <v-table class="border-thin text-body-2 mb-2">
+          <div class="text-body-2 mb-3">Are you sure you want to finish and submit your examination?</div>
+          <v-table density="compact" class="exam-border mb-3">
             <tbody>
               <tr>
-                <td>Total Questions:</td>
+                <td>Total Questions</td>
                 <td class="font-weight-bold text-right">{{ questions.length }}</td>
               </tr>
               <tr>
-                <td>Answered Questions:</td>
+                <td>Answered</td>
                 <td class="font-weight-bold text-success text-right">{{ answeredCount }}</td>
               </tr>
               <tr>
-                <td>Unanswered Questions:</td>
+                <td>Unanswered</td>
                 <td class="font-weight-bold text-error text-right">{{ questions.length - answeredCount }}</td>
               </tr>
               <tr>
-                <td>Marked for Review:</td>
+                <td>Marked for Review</td>
                 <td class="font-weight-bold text-warning text-right">{{ reviewCount }}</td>
               </tr>
             </tbody>
           </v-table>
-          <div class="text-caption text-error">Warning: You cannot edit your answers or re-enter the exam after submitting.</div>
+          <v-alert type="warning" variant="tonal" density="compact" class="rounded-0 text-caption">
+            You cannot edit your answers after submitting.
+          </v-alert>
         </v-card-text>
 
-        <v-card-actions class="bg-grey-lighten-4 px-4 py-3 justify-end border-top">
+        <v-card-actions class="px-4 py-3 d-flex justify-space-between exam-border-t">
           <v-btn
             color="grey-darken-1"
-            variant="flat"
-            class="rounded-0 mr-2"
+            variant="outlined"
+            size="small"
+            class="rounded-0"
             prepend-icon="mdi-close"
+            :disabled="submittingExam"
             @click="showSubmitConfirm = false"
           >
             Cancel
@@ -862,176 +1017,210 @@ onUnmounted(() => {
           <v-btn
             color="success"
             variant="flat"
-            class="rounded-0"
+            size="small"
+            class="rounded-0 font-weight-bold"
             prepend-icon="mdi-check"
             :loading="submittingExam"
-            @click="submitExam()"
+            @click="submitExam(false)"
           >
-            Submit Exam
+            Confirm Submit
           </v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <!-- PREMIUM GRADE SCORE CARD / POST-EXAM REVIEW MODAL -->
-    <v-dialog v-model="showGradeCard" max-width="800px" persistent>
-      <v-card class="rounded-0 border-thin">
-        <v-card-title class="bg-grey-darken-3 text-white px-4 py-3 d-flex align-center justify-space-between">
+    <!-- Result Summary / Review Modal -->
+    <v-dialog v-model="showGradeCard" max-width="840px" persistent transition="none">
+      <v-card class="rounded-0 exam-border">
+        <v-card-title
+          class="text-white px-4 py-3 d-flex align-center justify-space-between"
+          :class="gradeDetails?.passing_status === 'pass' ? 'bg-success' : 'bg-error'"
+        >
           <div class="d-flex align-center">
-            <v-icon icon="mdi-trophy-outline" color="amber" class="mr-2"></v-icon>
-            <span class="font-weight-bold">Examination Result Summary</span>
+            <v-icon
+              :icon="gradeDetails?.passing_status === 'pass' ? 'mdi-trophy-outline' : 'mdi-alert-circle-outline'"
+              class="mr-2"
+              size="22"
+            />
+            <div>
+              <div class="text-subtitle-1 font-weight-bold" style="line-height: 1.2;">
+                Examination Result — {{ gradeDetails?.passing_status === 'pass' ? 'PASSED' : 'FAILED' }}
+              </div>
+              <div class="text-caption" style="opacity: 0.9;">{{ gradeDetails?.exam_title }}</div>
+            </div>
           </div>
-          <span class="text-caption text-grey-lighten-1">{{ gradeDetails?.exam_title }}</span>
+          <div class="text-h6 font-weight-bold">{{ gradePercentage }}%</div>
         </v-card-title>
 
-        <v-card-text class="pa-6" style="max-height: 65vh; overflow-y: auto;">
-          <div class="d-flex flex-column align-center justify-center mb-6 py-4 border-bottom">
-            <!-- Pass/Fail Badge -->
-            <v-chip
-              :color="gradeDetails?.passing_status === 'pass' ? 'success' : 'error'"
-              size="large"
-              label
-              variant="flat"
-              class="text-uppercase text-h5 font-weight-bold px-6 py-4 mb-4 rounded-0"
-            >
-              {{ gradeDetails?.passing_status === 'pass' ? 'PASSED' : 'FAILED' }}
-            </v-chip>
+        <v-card-text class="pa-5" style="max-height: 65vh; overflow-y: auto;">
+          <v-alert
+            v-if="infoBanner"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-4 rounded-0"
+          >
+            {{ infoBanner }}
+          </v-alert>
 
-            <!-- Score Display -->
-            <div class="score-display text-center">
-              <span class="text-h3 font-weight-bold">{{ gradeDetails?.score_obtained }}</span>
-              <span class="text-h5 text-grey-darken-1"> / {{ gradeDetails?.total_marks }} Marks</span>
-              <div class="text-caption text-grey-darken-2 mt-1">Passing Marks: {{ gradeDetails?.passing_marks }} Marks</div>
+          <!-- Score Header -->
+          <div class="text-center pb-4 mb-4 exam-border-b">
+            <div class="text-h3 font-weight-bold">
+              {{ gradeDetails?.score_obtained }}
+              <span class="text-h6 text-medium-emphasis font-weight-regular"> / {{ gradeDetails?.total_marks }} Marks</span>
+            </div>
+            <div class="text-caption text-medium-emphasis mt-1">
+              Passing Marks: {{ gradeDetails?.passing_marks }} Marks • Percentage: {{ gradePercentage }}%
             </div>
           </div>
 
-          <!-- Stats Grid -->
-          <v-row class="mb-6">
+          <!-- Stats Row -->
+          <v-row dense class="mb-4">
             <v-col cols="6" sm="3">
-              <v-card variant="outlined" class="rounded-0 text-center pa-3">
-                <div class="text-caption text-grey-darken-1 mb-1">Total Questions</div>
-                <div class="text-h5 font-weight-bold">{{ gradeDetails?.total_questions }}</div>
-              </v-card>
+              <div class="exam-border pa-3 text-center">
+                <div class="text-caption text-medium-emphasis">Total</div>
+                <div class="text-h6 font-weight-bold">{{ gradeDetails?.total_questions }}</div>
+              </div>
             </v-col>
             <v-col cols="6" sm="3">
-              <v-card variant="outlined" class="rounded-0 text-center pa-3">
-                <div class="text-caption text-grey-darken-1 mb-1">Attempted</div>
-                <div class="text-h5 font-weight-bold">{{ gradeDetails?.attempted_questions }}</div>
-              </v-card>
+              <div class="exam-border pa-3 text-center border-success">
+                <div class="text-caption text-success">Correct</div>
+                <div class="text-h6 font-weight-bold text-success">{{ gradeDetails?.correct_answers }}</div>
+              </div>
             </v-col>
             <v-col cols="6" sm="3">
-              <v-card variant="outlined" class="rounded-0 text-center pa-3 border-success">
-                <div class="text-caption text-success mb-1">Correct Answers</div>
-                <div class="text-h5 font-weight-bold text-success">{{ gradeDetails?.correct_answers }}</div>
-              </v-card>
+              <div class="exam-border pa-3 text-center border-error">
+                <div class="text-caption text-error">Wrong</div>
+                <div class="text-h6 font-weight-bold text-error">{{ gradeDetails?.wrong_answers }}</div>
+              </div>
             </v-col>
             <v-col cols="6" sm="3">
-              <v-card variant="outlined" class="rounded-0 text-center pa-3 border-error">
-                <div class="text-caption text-error mb-1">Wrong Answers</div>
-                <div class="text-h5 font-weight-bold text-error">{{ gradeDetails?.wrong_answers }}</div>
-              </v-card>
+              <div class="exam-border pa-3 text-center">
+                <div class="text-caption text-medium-emphasis">Skipped</div>
+                <div class="text-h6 font-weight-bold">{{ unattemptedCount }}</div>
+              </div>
             </v-col>
           </v-row>
 
-          <!-- Detailed Answer Key Review Section -->
-          <div v-if="showDetailedReview">
-            <h3 class="text-subtitle-1 font-weight-bold mb-4 d-flex align-center">
-              <v-icon icon="mdi-format-list-bulleted" class="mr-2" size="20"></v-icon>
-              Detailed Question-by-Question Review
-            </h3>
+          <!-- Detailed Answer Review -->
+          <div v-if="showDetailedReview" class="pt-3 exam-border-t">
+            <div class="d-flex align-center justify-space-between mb-3 flex-wrap ga-2">
+              <div class="text-subtitle-2 font-weight-bold d-flex align-center">
+                <v-icon icon="mdi-format-list-bulleted" class="mr-2" size="18" />
+                Answer Key Review
+              </div>
+              <div class="d-flex ga-1 flex-wrap">
+                <v-btn
+                  size="x-small"
+                  class="rounded-0"
+                  :variant="reviewFilter === 'all' ? 'flat' : 'outlined'"
+                  color="primary"
+                  @click="reviewFilter = 'all'"
+                >
+                  All ({{ gradedQuestions.length }})
+                </v-btn>
+                <v-btn
+                  size="x-small"
+                  class="rounded-0"
+                  :variant="reviewFilter === 'correct' ? 'flat' : 'outlined'"
+                  color="success"
+                  @click="reviewFilter = 'correct'"
+                >
+                  Correct
+                </v-btn>
+                <v-btn
+                  size="x-small"
+                  class="rounded-0"
+                  :variant="reviewFilter === 'wrong' ? 'flat' : 'outlined'"
+                  color="error"
+                  @click="reviewFilter = 'wrong'"
+                >
+                  Wrong
+                </v-btn>
+                <v-btn
+                  size="x-small"
+                  class="rounded-0"
+                  :variant="reviewFilter === 'skipped' ? 'flat' : 'outlined'"
+                  color="grey-darken-1"
+                  @click="reviewFilter = 'skipped'"
+                >
+                  Skipped
+                </v-btn>
+              </div>
+            </div>
 
-            <div v-for="(q, index) in gradedQuestions" :key="q.question_id" class="mb-5 pb-5 border-bottom">
-              <div class="d-flex align-start justify-space-between mb-2">
-                <span class="font-weight-bold text-subtitle-1">Question {{ index + 1 }}</span>
-                <div>
-                  <v-chip
-                    v-if="q.is_correct === 1"
-                    color="success"
-                    size="small"
-                    prepend-icon="mdi-check-circle"
-                    variant="flat"
-                  >
-                    Correct (+{{ q.marks_obtained }} Marks)
-                  </v-chip>
-                  <v-chip
-                    v-else-if="q.selected_option_id === null"
-                    color="grey-darken-1"
-                    size="small"
-                    prepend-icon="mdi-minus-circle"
-                    variant="flat"
-                  >
-                    Not Attempted (0.0 Marks)
-                  </v-chip>
-                  <v-chip
-                    v-else
-                    color="error"
-                    size="small"
-                    prepend-icon="mdi-close-circle"
-                    variant="flat"
-                  >
-                    Incorrect ({{ q.marks_obtained }} Marks)
-                  </v-chip>
-                </div>
+            <div v-if="filteredGradedQuestions.length === 0" class="text-center text-caption text-medium-emphasis py-6">
+              No questions match this filter.
+            </div>
+
+            <div
+              v-for="(q, index) in filteredGradedQuestions"
+              :key="q.question_id"
+              class="mb-4 pb-4 exam-border-b"
+            >
+              <div class="d-flex align-center justify-space-between mb-2">
+                <span class="font-weight-bold text-body-2">Question {{ index + 1 }}</span>
+                <v-chip
+                  v-if="q.is_correct === 1"
+                  color="success"
+                  size="x-small"
+                  label
+                  variant="flat"
+                  prepend-icon="mdi-check-circle"
+                >
+                  Correct (+{{ q.marks_obtained }})
+                </v-chip>
+                <v-chip
+                  v-else-if="q.selected_option_id === null"
+                  color="grey-darken-1"
+                  size="x-small"
+                  label
+                  variant="tonal"
+                  prepend-icon="mdi-minus-circle"
+                >
+                  Skipped (0)
+                </v-chip>
+                <v-chip
+                  v-else
+                  color="error"
+                  size="x-small"
+                  label
+                  variant="flat"
+                  prepend-icon="mdi-close-circle"
+                >
+                  Wrong ({{ q.marks_obtained }})
+                </v-chip>
               </div>
 
-              <!-- Question text -->
-              <div class="text-body-1 font-weight-medium mb-2">{{ q.question_text }}</div>
-              <div v-if="q.question_text_secondary" class="text-body-2 text-grey-darken-1 mb-3">{{ q.question_text_secondary }}</div>
+              <div class="text-body-2 font-weight-bold mb-1">{{ q.question_text }}</div>
+              <div v-if="q.question_text_secondary" class="text-caption text-medium-emphasis mb-2">
+                {{ q.question_text_secondary }}
+              </div>
 
-              <!-- Options -->
-              <div class="graded-options-list">
-                <div v-for="opt in q.options" :key="opt.id" class="mb-2">
-                  <div
-                    class="d-flex align-center px-4 py-2 border-thin"
-                    :class="{
-                      'bg-success-lighten-4 border-success': opt.is_correct === 1,
-                      'bg-error-lighten-4 border-error': q.selected_option_id === opt.id && opt.is_correct !== 1,
-                      'bg-grey-lighten-4': q.selected_option_id !== opt.id && opt.is_correct !== 1,
-                    }"
-                  >
-                    <v-icon
-                      v-if="opt.is_correct === 1"
-                      icon="mdi-check-circle"
-                      color="success"
-                      class="mr-2"
-                      size="20"
-                    ></v-icon>
-                    <v-icon
-                      v-else-if="q.selected_option_id === opt.id"
-                      icon="mdi-close-circle"
-                      color="error"
-                      class="mr-2"
-                      size="20"
-                    ></v-icon>
-                    <v-icon
-                      v-else
-                      icon="mdi-circle-outline"
-                      color="grey-darken-1"
-                      class="mr-2"
-                      size="20"
-                    ></v-icon>
-
-                    <div class="flex-grow-1">
-                      <span class="text-body-2">{{ opt.option_text }}</span>
-                      <div v-if="opt.option_text_secondary" class="text-caption text-grey-darken-1">
-                        {{ opt.option_text_secondary }}
-                      </div>
-                    </div>
-
-                    <span v-if="opt.is_correct === 1" class="text-caption text-success font-weight-bold">CORRECT ANSWER</span>
-                    <span v-else-if="q.selected_option_id === opt.id" class="text-caption text-error font-weight-bold">YOUR CHOICE</span>
+              <div v-for="(opt, oIdx) in q.options" :key="opt.id" class="mb-1">
+                <div
+                  class="d-flex align-center px-3 py-2 exam-border text-caption"
+                  :class="{
+                    'review-correct border-success': opt.is_correct === 1,
+                    'review-wrong border-error': q.selected_option_id === opt.id && opt.is_correct !== 1,
+                  }"
+                >
+                  <strong class="mr-2">{{ optionLetters[oIdx] || oIdx + 1 }}.</strong>
+                  <div class="flex-grow-1">
+                    <div>{{ opt.option_text }}</div>
+                    <div v-if="opt.option_text_secondary" class="text-medium-emphasis">{{ opt.option_text_secondary }}</div>
                   </div>
+                  <span v-if="opt.is_correct === 1" class="text-success font-weight-bold ml-2">CORRECT</span>
+                  <span v-else-if="q.selected_option_id === opt.id" class="text-error font-weight-bold ml-2">YOURS</span>
                 </div>
               </div>
 
-              <!-- Explanation -->
               <v-alert
                 v-if="q.explanation"
                 type="info"
-                variant="outlined"
-                class="mt-3 rounded-0 py-2 px-3 text-caption"
-                density="comfortable"
-                icon="mdi-information-outline"
+                variant="tonal"
+                density="compact"
+                class="mt-2 rounded-0 text-caption"
               >
                 <strong>Explanation:</strong> {{ q.explanation }}
               </v-alert>
@@ -1039,36 +1228,27 @@ onUnmounted(() => {
           </div>
         </v-card-text>
 
-        <v-card-actions class="bg-grey-lighten-4 px-4 py-3 justify-space-between border-top">
+        <v-card-actions class="px-4 py-3 d-flex justify-space-between exam-border-t">
           <v-btn
-            v-if="!showDetailedReview"
             color="primary"
             variant="outlined"
-            prepend-icon="mdi-format-list-bulleted"
+            size="small"
             class="rounded-0"
-            @click="showDetailedReview = true"
+            :prepend-icon="showDetailedReview ? 'mdi-chevron-up' : 'mdi-format-list-bulleted'"
+            @click="showDetailedReview = !showDetailedReview"
           >
-            Review Answers
-          </v-btn>
-          <v-btn
-            v-else
-            color="primary"
-            variant="outlined"
-            prepend-icon="mdi-chevron-up"
-            class="rounded-0"
-            @click="showDetailedReview = false"
-          >
-            Hide Detailed Review
+            {{ showDetailedReview ? "Hide Answer Review" : "Review Answers" }}
           </v-btn>
 
           <v-btn
             color="error"
             variant="flat"
-            prepend-icon="mdi-logout"
+            size="small"
             class="rounded-0 font-weight-bold"
+            prepend-icon="mdi-logout"
             @click="exitExamMode"
           >
-            Exit Examination Center
+            Exit Exam Center
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -1090,39 +1270,52 @@ onUnmounted(() => {
 }
 
 .exam-header {
-  height: 64px;
+  height: 60px;
+  flex-shrink: 0;
 }
 
 .exam-main-container {
   height: calc(100vh - 64px);
   width: 100%;
+  overflow: hidden;
 }
 
 .exam-question-pane {
   height: 100%;
   overflow-y: auto;
+  min-width: 0;
 }
 
 .exam-sidebar-pane {
-  width: 320px;
+  width: 280px;
+  flex-shrink: 0;
   height: 100%;
   box-sizing: border-box;
+  background-color: rgba(var(--v-theme-on-surface), 0.02);
 }
 
-.border-bottom {
-  border-bottom: 1px solid #424242 !important;
+.exam-summary-strip {
+  background-color: rgba(var(--v-theme-on-surface), 0.02);
 }
 
-.border-left {
-  border-left: 1px solid #424242 !important;
+.exam-border {
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
-.border-top {
-  border-top: 1px solid #424242 !important;
+.exam-border-b {
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
-.border-top-dashed {
-  border-top: 1px dashed #616161 !important;
+.exam-border-t {
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.exam-border-l {
+  border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.exam-border-t-dashed {
+  border-top: 1px dashed rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .question-text-content {
@@ -1130,13 +1323,37 @@ onUnmounted(() => {
 }
 
 .font-mono {
-  font-family: monospace, Courier, monospace !important;
+  font-family: Consolas, "Courier New", monospace;
+}
+
+.option-card {
+  cursor: pointer;
+  background-color: rgb(var(--v-theme-surface));
+}
+
+.option-card:hover {
+  background-color: rgba(var(--v-theme-primary), 0.04);
+}
+
+.option-selected {
+  border-color: rgb(var(--v-theme-primary)) !important;
+  background-color: rgba(var(--v-theme-primary), 0.08) !important;
+}
+
+.option-badge {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  flex-shrink: 0;
 }
 
 .question-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
+  gap: 6px;
 }
 
 .grid-btn {
@@ -1144,53 +1361,33 @@ onUnmounted(() => {
   min-width: unset !important;
 }
 
-.border-thin-glow {
-  border: 2px solid #4caf50 !important;
-  box-shadow: 0 0 8px rgba(76, 175, 80, 0.5) !important;
+.legend-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
 .legend-color-box {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   display: inline-block;
-  border-radius: 2px;
+  flex-shrink: 0;
 }
 
-.animate-pulse {
-  animation: pulse 1s infinite alternate;
+.review-correct {
+  background-color: rgba(var(--v-theme-success), 0.12);
 }
 
-@keyframes pulse {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0.6;
-  }
-}
-
-.border-bottom-thin {
-  border-bottom: 1px solid #e0e0e0;
-}
-
-.bg-success-lighten-4 {
-  background-color: #e8f5e9 !important;
-}
-
-.bg-error-lighten-4 {
-  background-color: #ffebee !important;
-}
-
-.bg-grey-lighten-4 {
-  background-color: #f5f5f5 !important;
+.review-wrong {
+  background-color: rgba(var(--v-theme-error), 0.12);
 }
 
 .border-success {
-  border-color: #4caf50 !important;
+  border-color: rgb(var(--v-theme-success)) !important;
 }
 
 .border-error {
-  border-color: #f44336 !important;
+  border-color: rgb(var(--v-theme-error)) !important;
 }
 
 .exam-minimized-bar {
@@ -1198,6 +1395,6 @@ onUnmounted(() => {
   bottom: 58px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 99999;
+  z-index: 99998;
 }
 </style>

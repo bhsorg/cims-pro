@@ -154,13 +154,20 @@
         <v-btn icon variant="text" size="small" density="compact" class="footer-btn" aria-label="Account"
           @click="openProfileDialog">
           <v-icon size="18">mdi-account-circle-outline</v-icon>
+          <v-tooltip activator="parent" location="top">My Profile</v-tooltip>
+        </v-btn>
+        <v-btn icon variant="text" size="small" density="compact" class="footer-btn" aria-label="Change Password"
+          @click="openChangePasswordDialog">
+          <v-icon size="18">mdi-lock-reset</v-icon>
+          <v-tooltip activator="parent" location="top">Change Password</v-tooltip>
         </v-btn>
         <v-btn icon variant="text" size="small" density="compact" class="footer-btn" aria-label="Settings">
           <v-icon size="18">mdi-cog-outline</v-icon>
         </v-btn>
         <v-btn icon variant="text" size="small" density="compact" class="footer-btn" aria-label="Power"
-          @click="signOut">
+          @click="showLogoutPasswordDialog = true">
           <v-icon size="18">mdi-power</v-icon>
+          <v-tooltip activator="parent" location="top">Logout</v-tooltip>
         </v-btn>
       </div>
     </div>
@@ -443,9 +450,62 @@
           </div>
         </v-card-text>
 
-        <v-card-actions class="d-flex justify-end border-t pa-3">
+        <v-card-actions class="d-flex justify-space-between border-t pa-3">
+          <v-btn variant="outlined" color="primary" prepend-icon="mdi-lock-reset" @click="showProfileDialog = false; openChangePasswordDialog()">
+            Change Password
+          </v-btn>
           <v-btn color="primary" variant="flat" prepend-icon="mdi-close" @click="showProfileDialog = false">
             Close
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- Change Password Dialog -->
+    <v-dialog v-model="showChangePasswordDialog" max-width="420px" transition="none">
+      <v-card color="surface" class="border rounded-0">
+        <v-card-title class="d-flex align-center justify-space-between border-b pa-4">
+          <div class="d-flex align-center">
+            <v-icon color="primary" class="mr-2">mdi-lock-reset</v-icon>
+            <span class="text-h6 font-weight-bold">Change Password</span>
+          </div>
+          <v-btn icon variant="text" size="small" @click="showChangePasswordDialog = false">
+            <v-icon>mdi-close</v-icon>
+          </v-btn>
+        </v-card-title>
+
+        <v-card-text class="pa-4">
+          <v-text-field v-model="currentPassword" :type="showCurrentPassword ? 'text' : 'password'"
+            label="Current Password" variant="outlined" density="compact" class="mb-3"
+            prepend-inner-icon="mdi-lock-outline" :append-inner-icon="showCurrentPassword ? 'mdi-eye-off' : 'mdi-eye'"
+            @click:append-inner="showCurrentPassword = !showCurrentPassword" hide-details="auto"
+            :disabled="changingPassword" />
+
+          <v-text-field v-model="newPassword" :type="showNewPassword ? 'text' : 'password'" label="New Password"
+            variant="outlined" density="compact" class="mb-3" prepend-inner-icon="mdi-lock-plus-outline"
+            :append-inner-icon="showNewPassword ? 'mdi-eye-off' : 'mdi-eye'"
+            @click:append-inner="showNewPassword = !showNewPassword" hide-details="auto" :disabled="changingPassword" />
+
+          <v-text-field v-model="confirmPassword" :type="showNewPassword ? 'text' : 'password'"
+            label="Confirm New Password" variant="outlined" density="compact"
+            prepend-inner-icon="mdi-lock-check-outline" hide-details="auto" :disabled="changingPassword"
+            @keydown.enter="handleChangePassword" />
+
+          <div v-if="changePasswordError" class="text-caption text-error mt-3 pl-1">
+            {{ changePasswordError }}
+          </div>
+          <div v-if="changePasswordSuccess" class="text-caption text-success mt-3 pl-1">
+            {{ changePasswordSuccess }}
+          </div>
+        </v-card-text>
+
+        <v-card-actions class="d-flex justify-space-between border-t pa-3">
+          <v-btn variant="text" prepend-icon="mdi-close" @click="showChangePasswordDialog = false">
+            Cancel
+          </v-btn>
+          <v-btn color="primary" variant="flat" prepend-icon="mdi-check" :loading="changingPassword"
+            @click="handleChangePassword">
+            Update Password
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -472,33 +532,6 @@
             {{ feesError }}
           </div>
           <div v-else-if="studentFeeDetails" class="d-flex flex-column">
-            <!-- Fee Summary Grid -->
-            <div class="grid-summary-fees mb-4">
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Total Course Fee</div>
-                <div class="text-h6 font-weight-bold text-cyan-accent-2">₹{{ studentFeeDetails.summary.total_fees }}
-                </div>
-              </v-card>
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Regular Fee</div>
-                <div class="text-body-1 font-weight-bold">₹{{ studentFeeDetails.summary.regular_fee }}</div>
-              </v-card>
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Discount</div>
-                <div class="text-body-1 font-weight-bold text-orange">₹{{ studentFeeDetails.summary.discount_value }}
-                </div>
-              </v-card>
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Paid Amount</div>
-                <div class="text-h6 font-weight-bold text-green">₹{{ studentFeeDetails.summary.total_paid }}</div>
-              </v-card>
-              <v-card variant="outlined" class="pa-3 border text-center" style="background: rgba(255, 255, 255, 0.01);">
-                <div class="text-caption opacity-60">Balance Due</div>
-                <div class="text-h6 font-weight-bold text-error">₹{{ studentFeeDetails.summary.remaining_balance }}
-                </div>
-              </v-card>
-            </div>
-
             <div class="d-flex justify-space-between mb-4 text-caption px-1">
               <div><strong>Payment Schedule:</strong> {{ studentFeeDetails.summary.payment_schedule || 'N/A' }}</div>
               <div><strong>Next Due Date:</strong> {{ studentFeeDetails.summary.next_due_date || 'N/A' }}</div>
@@ -792,6 +825,7 @@
 
     <!-- Student Examinations Center Component -->
     <StudentExaminations v-model="showExaminationsCenter" :default-tab="examCenterDefaultTab" />
+    <ExitPasswordDialog v-model="showLogoutPasswordDialog" mode="logout" @verified-logout="signOut" />
     <TechVocabularyDialog v-model="showVocabularyDialog" />
     <TeacherAttendanceDialog v-model="showTeacherAttendance" />
     <TeacherAccountsDialog v-model="showTeacherAccounts" />
@@ -810,6 +844,8 @@ import { useLabTimer } from '../../composables/useLabTimer'
 import { invoke } from '@tauri-apps/api/core'
 import TeacherScreen from './TeacherScreen.vue'
 import StudentExaminations from './StudentExaminations.vue'
+import ExitPasswordDialog from '../../components/ExitPasswordDialog.vue'
+const showLogoutPasswordDialog = ref(false)
 import DesktopVectorWallpaper from '../../components/DesktopVectorWallpaper.vue'
 import DesktopHighlightCard from '../../components/DesktopHighlightCard.vue'
 import TaskbarSyncIndicator from '../../components/TaskbarSyncIndicator.vue'
@@ -1461,6 +1497,71 @@ async function openLoginHistoryDialog() {
     loginHistoryError.value = String(err);
   } finally {
     loadingLoginHistory.value = false;
+  }
+}
+
+const showChangePasswordDialog = ref(false);
+const changingPassword = ref(false);
+const changePasswordError = ref("");
+const changePasswordSuccess = ref("");
+const currentPassword = ref("");
+const newPassword = ref("");
+const confirmPassword = ref("");
+const showCurrentPassword = ref(false);
+const showNewPassword = ref(false);
+
+function openChangePasswordDialog() {
+  currentPassword.value = "";
+  newPassword.value = "";
+  confirmPassword.value = "";
+  changePasswordError.value = "";
+  changePasswordSuccess.value = "";
+  showChangePasswordDialog.value = true;
+}
+
+async function handleChangePassword() {
+  changePasswordError.value = "";
+  changePasswordSuccess.value = "";
+
+  if (!currentPassword.value) {
+    changePasswordError.value = "Please enter your current password";
+    return;
+  }
+  if (!newPassword.value) {
+    changePasswordError.value = "Please enter a new password";
+    return;
+  }
+  if (newPassword.value.length < 2) {
+    changePasswordError.value = "New password must be at least 2 characters";
+    return;
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    changePasswordError.value = "New passwords do not match";
+    return;
+  }
+  if (currentPassword.value === newPassword.value) {
+    changePasswordError.value = "New password must be different from current password";
+    return;
+  }
+
+  changingPassword.value = true;
+  try {
+    const msg = await invoke("change_student_password", {
+      dbType: setupStore.dbType,
+      dbPath: dbPath.value,
+      loginId: authStore.user?.login_id || "",
+      currentPassword: currentPassword.value,
+      newPassword: newPassword.value,
+    });
+    changePasswordSuccess.value = String(msg);
+    currentPassword.value = "";
+    newPassword.value = "";
+    confirmPassword.value = "";
+  } catch (err) {
+    console.error("Change password failed:", err);
+    changePasswordError.value = String(err);
+  } finally {
+    changingPassword.value = false;
   }
 }
 

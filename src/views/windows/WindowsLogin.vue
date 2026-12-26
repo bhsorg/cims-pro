@@ -318,6 +318,7 @@ function handleAccessibility() {
 
         <div class="login-id-form-row">
           <v-text-field v-model="loginId" placeholder="Roll No." variant="solo" density="comfortable"
+            name="win-roll-no" autocomplete="off" autocapitalize="off" spellcheck="false"
             hide-details autofocus single-line class="login-id-text-field" bg-color="#2a2a2a" color="#ffffff"
             prepend-inner-icon="mdi-account" :disabled="lookingUp" @keydown.enter="handleLookup" />
           <v-btn icon class="login-action-btn" :loading="lookingUp" aria-label="Next" color="#0078d7" variant="flat"
@@ -345,6 +346,7 @@ function handleAccessibility() {
 
         <div class="password-form-row">
           <v-text-field v-model="password" :type="showPassword ? 'text' : 'password'" placeholder="Password"
+            name="win-login-pass" autocomplete="new-password" autocapitalize="off" spellcheck="false"
             variant="solo" density="comfortable" hide-details autofocus single-line class="password-text-field"
             bg-color="#2a2a2a" color="#ffffff" :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
             :disabled="loggingIn" @click:append-inner="showPassword = !showPassword" @keydown.enter="handleLogin" />
