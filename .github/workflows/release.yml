@@ -67,3 +67,20 @@ jobs:
           prerelease: false
           updaterJsonPreferNsis: true
           assetNamePattern: '[name]-[arch][setup][ext]'
+
+      - name: Keep only latest 5 releases (auto-clean older)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          KEEP=5
+          mapfile -t TAGS < <(gh release list --limit 100 --json tagName,publishedAt --jq 'sort_by(.publishedAt) | reverse | .[].tagName')
+          COUNT=${#TAGS[@]}
+          echo "Total releases found: $COUNT (keeping latest $KEEP)"
+          if [ "$COUNT" -gt "$KEEP" ]; then
+            for ((i=KEEP; i<COUNT; i++)); do
+              TAG="${TAGS[$i]}"
+              echo "Deleting old release & tag: $TAG"
+              gh release delete "$TAG" --yes --cleanup-tag || true
+            done
+          fi

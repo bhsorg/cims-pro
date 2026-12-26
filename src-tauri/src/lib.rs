@@ -827,6 +827,16 @@ pub(crate) async fn ensure_cims_sqlite_schema(pool: &sqlx::SqlitePool) -> Result
             is_correct INTEGER DEFAULT 0,
             display_order INTEGER
         )",
+        "CREATE TABLE IF NOT EXISTS question_courses (
+            question_id INTEGER NOT NULL,
+            course_id INTEGER NOT NULL,
+            PRIMARY KEY (question_id, course_id)
+        )",
+        "CREATE TABLE IF NOT EXISTS question_syllabus (
+            question_id INTEGER NOT NULL,
+            syllabus_id INTEGER NOT NULL,
+            PRIMARY KEY (question_id, syllabus_id)
+        )",
         "CREATE TABLE IF NOT EXISTS institute_exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             exam_title TEXT NOT NULL,
