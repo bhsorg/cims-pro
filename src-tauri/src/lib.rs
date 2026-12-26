@@ -2774,35 +2774,84 @@ async fn change_student_password(
     login_id: String,
     current_password: String,
     new_password: String,
+    sync_state: tauri::State<'_, sync_client::SharedSyncState>,
 ) -> Result<String, String> {
     if new_password.trim().is_empty() {
         return Err("New password cannot be empty".to_string());
     }
 
-    let verify_query = "SELECT acc.id FROM institute_student_account acc WHERE acc.login_id = ? AND acc.password = ?";
-    let update_query = "UPDATE institute_student_account SET password = ? WHERE login_id = ?";
+    let hashed_new = bcrypt::hash(&new_password, bcrypt::DEFAULT_COST)
+        .map_err(|e| format!("Failed to hash password: {}", e))?;
 
     if db_type == "sqlite" {
         let pool = connect_sqlite(&db_path).await?;
+        use sqlx::Row;
 
-        let exists = sqlx::query(verify_query)
+        let user_row = sqlx::query("SELECT id, password FROM users WHERE username = ?")
             .bind(&login_id)
-            .bind(&current_password)
             .fetch_optional(&pool)
             .await
             .map_err(|e| format!("Database error: {}", e))?;
 
-        if exists.is_none() {
+        let Some(ur) = user_row else {
+            pool.close().await;
+            return Err("Account not found".to_string());
+        };
+
+        let stored_pw: String = ur.get("password");
+        let valid = if stored_pw.starts_with("$2b$") || stored_pw.starts_with("$2a$") || stored_pw.starts_with("$2y$") {
+            bcrypt::verify(&current_password, &stored_pw).unwrap_or(false)
+        } else {
+            stored_pw == current_password
+        };
+
+        if !valid {
             pool.close().await;
             return Err("Current password is incorrect".to_string());
         }
 
-        sqlx::query(update_query)
-            .bind(&new_password)
+        sqlx::query("UPDATE users SET password = ?, modified_at = datetime('now','localtime') WHERE username = ?")
+            .bind(&hashed_new)
             .bind(&login_id)
             .execute(&pool)
             .await
             .map_err(|e| format!("Failed to update password: {}", e))?;
+
+        let _ = sqlx::query("UPDATE institute_student_account SET password = ?, modified_at = datetime('now','localtime') WHERE login_id = ?")
+            .bind(&new_password)
+            .bind(&login_id)
+            .execute(&pool)
+            .await;
+
+        let is_paired = { sync_state.lock().await.config.paired };
+        if is_paired {
+            if let Ok(Some(acc_row)) = sqlx::query("SELECT id, student_id, login_id, sync_uid FROM institute_student_account WHERE login_id = ?")
+                .bind(&login_id)
+                .fetch_optional(&pool)
+                .await
+            {
+                let acc_id: i64 = acc_row.try_get("id").unwrap_or(0);
+                let student_id: i64 = acc_row.try_get("student_id").unwrap_or(0);
+                let sync_uid: String = acc_row
+                    .try_get::<Option<String>, _>("sync_uid")
+                    .ok()
+                    .flatten()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| format!("isa_{}", acc_id));
+                let _ = sync_client::queue_cims_outbox(
+                    &pool,
+                    "institute_student_account",
+                    &sync_uid,
+                    "upsert",
+                    &serde_json::json!({
+                        "student_id": student_id,
+                        "login_id": login_id,
+                        "password": new_password,
+                    }),
+                )
+                .await;
+            }
+        }
 
         pool.close().await;
         Ok("Password changed successfully".to_string())
@@ -2810,25 +2859,43 @@ async fn change_student_password(
         let pool = sqlx::MySqlPool::connect(&db_path)
             .await
             .map_err(|e| format!("Database connection error: {}", e))?;
+        use sqlx::Row;
 
-        let exists = sqlx::query(verify_query)
+        let user_row = sqlx::query("SELECT id, password FROM users WHERE username = ?")
             .bind(&login_id)
-            .bind(&current_password)
             .fetch_optional(&pool)
             .await
             .map_err(|e| format!("Database error: {}", e))?;
 
-        if exists.is_none() {
+        let Some(ur) = user_row else {
+            pool.close().await;
+            return Err("Account not found".to_string());
+        };
+
+        let stored_pw: String = ur.get("password");
+        let valid = if stored_pw.starts_with("$2b$") || stored_pw.starts_with("$2a$") || stored_pw.starts_with("$2y$") {
+            bcrypt::verify(&current_password, &stored_pw).unwrap_or(false)
+        } else {
+            stored_pw == current_password
+        };
+
+        if !valid {
             pool.close().await;
             return Err("Current password is incorrect".to_string());
         }
 
-        sqlx::query(update_query)
-            .bind(&new_password)
+        sqlx::query("UPDATE users SET password = ?, modified_at = NOW() WHERE username = ?")
+            .bind(&hashed_new)
             .bind(&login_id)
             .execute(&pool)
             .await
             .map_err(|e| format!("Failed to update password: {}", e))?;
+
+        let _ = sqlx::query("UPDATE institute_student_account SET password = ?, modified_at = NOW() WHERE login_id = ?")
+            .bind(&new_password)
+            .bind(&login_id)
+            .execute(&pool)
+            .await;
 
         pool.close().await;
         Ok("Password changed successfully".to_string())
@@ -2991,7 +3058,7 @@ async fn get_student_fee_details(
         .map_err(|e| format!("Failed to fetch fee details: {}", e))?;
 
         let payment_rows = sqlx::query(
-            "SELECT amount, payment_date, payment_mode, reference_no, receipt_no
+            "SELECT amount, payment_date, payment_mode, reference_no, receipt_no, period_from, period_to
              FROM institute_payments
              WHERE student_id = ?
              ORDER BY id DESC"
@@ -3014,7 +3081,9 @@ async fn get_student_fee_details(
                 "payment_date": r.get::<String, _>("payment_date"),
                 "payment_mode": r.get::<String, _>("payment_mode"),
                 "reference_no": r.get::<Option<String>, _>("reference_no"),
-                "receipt_no": r.get::<Option<String>, _>("receipt_no")
+                "receipt_no": r.get::<Option<String>, _>("receipt_no"),
+                "period_from": r.try_get::<Option<String>, _>("period_from").ok().flatten(),
+                "period_to": r.try_get::<Option<String>, _>("period_to").ok().flatten()
             }));
         }
 
@@ -3073,7 +3142,7 @@ async fn get_student_fee_details(
         let payment_rows = sqlx::query(
             "SELECT CAST(amount AS DOUBLE) as amount, 
                     DATE_FORMAT(payment_date, '%Y-%m-%d') as payment_date, 
-                    payment_mode, reference_no, receipt_no
+                    payment_mode, reference_no, receipt_no, period_from, period_to
              FROM institute_payments
              WHERE student_id = ?
              ORDER BY id DESC"
@@ -3096,7 +3165,9 @@ async fn get_student_fee_details(
                 "payment_date": r.get::<String, _>("payment_date"),
                 "payment_mode": r.get::<String, _>("payment_mode"),
                 "reference_no": r.get::<Option<String>, _>("reference_no"),
-                "receipt_no": r.get::<Option<String>, _>("receipt_no")
+                "receipt_no": r.get::<Option<String>, _>("receipt_no"),
+                "period_from": r.try_get::<Option<String>, _>("period_from").ok().flatten(),
+                "period_to": r.try_get::<Option<String>, _>("period_to").ok().flatten()
             }));
         }
 

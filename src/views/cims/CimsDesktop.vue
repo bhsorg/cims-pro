@@ -545,6 +545,7 @@
                   <tr>
                     <th class="text-left font-weight-bold py-2">Receipt No</th>
                     <th class="text-left font-weight-bold py-2">Date</th>
+                    <th class="text-left font-weight-bold py-2">Fee Month</th>
                     <th class="text-left font-weight-bold py-2">Mode</th>
                     <th class="text-left font-weight-bold py-2">Ref No</th>
                     <th class="text-right font-weight-bold py-2">Amount</th>
@@ -552,11 +553,12 @@
                 </thead>
                 <tbody>
                   <tr v-if="!studentFeeDetails.payments.length">
-                    <td colspan="5" class="text-center py-4 text-medium-emphasis">No payment history found.</td>
+                    <td colspan="6" class="text-center py-4 text-medium-emphasis">No payment history found.</td>
                   </tr>
                   <tr v-for="(p, index) in studentFeeDetails.payments" :key="index">
                     <td class="py-2">{{ p.receipt_no || 'N/A' }}</td>
                     <td class="py-2">{{ p.payment_date }}</td>
+                    <td class="py-2">{{ p.period_from ? (p.period_to && p.period_to !== p.period_from ? `${p.period_from} - ${p.period_to}` : p.period_from) : '—' }}</td>
                     <td class="py-2">{{ p.payment_mode }}</td>
                     <td class="py-2">{{ p.reference_no || 'N/A' }}</td>
                     <td class="text-right py-2 font-weight-medium text-green">₹{{ p.amount }}</td>
