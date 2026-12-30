@@ -21,6 +21,7 @@
         "decorations": false,
         "center": true,
         "fullscreen": true,
+        "additionalBrowserArgs": "--disable-gpu",
         "zoomHotkeysEnabled": false,
         "generalAutofillEnabled": false
       },
@@ -37,6 +38,7 @@
         "skipTaskbar": true,
         "resizable": false,
         "visible": false,
+        "additionalBrowserArgs": "--disable-gpu",
         "zoomHotkeysEnabled": false
       }
     ],

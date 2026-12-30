@@ -100,12 +100,7 @@ export function useMonitoring() {
     });
     unlisteners.push(u1);
 
-    // Teacher's screen frame
-    const u2 = await listen<{ data: string }>("ws:teacher-frame", (event) => {
-      teacherFrame.value = event.payload.data;
-    });
-    unlisteners.push(u2);
-
+    // Screen sharing is disabled in CIMS: no teacher-frame listener.
     // Chat from teacher
     const u3 = await listen<{ from: string; text: string }>("ws:chat-received", (event) => {
       chatMessages.value.push({
@@ -131,17 +126,7 @@ export function useMonitoring() {
     });
     unlisteners.push(u4);
 
-    // Screen share start/stop
-    const u5 = await listen("ws:screen-share-started", () => {
-      isTeacherSharing.value = true;
-    });
-    unlisteners.push(u5);
-
-    const u6 = await listen("ws:screen-share-stopped", () => {
-      isTeacherSharing.value = false;
-      teacherFrame.value = "";
-    });
-    unlisteners.push(u6);
+    // Screen share start/stop: disabled in CIMS, isTeacherSharing stays false.
 
     // Hub sync wake signal over WebSocket (9001)
     const u8 = await listen("sync:wake", async () => {

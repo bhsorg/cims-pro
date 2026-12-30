@@ -4,6 +4,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use serde::Serialize;
 
+#[allow(dead_code)] // screen sharing disabled in CIMS; kept for possible re-enable
 mod screen_capture;
 mod ws_client;
 mod admin_commands;
@@ -803,6 +804,8 @@ pub(crate) async fn ensure_cims_sqlite_schema(pool: &sqlx::SqlitePool) -> Result
             read_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (user_id, notification_id)
         )",
+        "CREATE INDEX IF NOT EXISTS idx_notifications_target_created ON notifications (target_type, target_role, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_users_role_id ON users (role_id, id)",
         "CREATE TABLE IF NOT EXISTS question_bank (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             department_id INTEGER,
@@ -885,15 +888,69 @@ pub(crate) async fn ensure_cims_sqlite_schema(pool: &sqlx::SqlitePool) -> Result
 
 static WAL_INITIALIZED_PATHS: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
 
+// One reused pool per DB path/URL for the whole process. Opening a fresh
+// pool per command made every PC hand-shake/auth per query and exhausted
+// the server when all PCs polled at once.
+static SQLITE_POOLS: OnceLock<tokio::sync::Mutex<std::collections::HashMap<String, sqlx::SqlitePool>>> = OnceLock::new();
+static MYSQL_POOLS: OnceLock<tokio::sync::Mutex<std::collections::HashMap<String, sqlx::MySqlPool>>> = OnceLock::new();
+
+pub(crate) async fn get_mysql_pool(url: &str) -> Result<sqlx::MySqlPool, String> {
+    let key = url.trim().to_string();
+    let cache = MYSQL_POOLS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut guard = cache.lock().await;
+    if let Some(pool) = guard.get(&key) {
+        return Ok(pool.clone());
+    }
+    let pool = sqlx::mysql::MySqlPoolOptions::new()
+        .max_connections(5)
+        .min_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(10))
+        .connect(&key)
+        .await
+        .map_err(|e| format!("Database connection failed: {}", e))?;
+    guard.insert(key, pool.clone());
+    Ok(pool)
+}
+
+static MYSQL_NOTIFICATION_INDEXES_DONE: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+
+/// Best-effort (once per process per DB): index the notification poll query.
+/// Errors are ignored (table may not exist yet, index may already exist, or
+/// the DB user may lack DDL rights — the query still works, just unindexed).
+pub(crate) async fn ensure_notification_indexes_mysql(pool: &sqlx::MySqlPool, key: &str) {
+    {
+        let set = MYSQL_NOTIFICATION_INDEXES_DONE.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let mut guard = set.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.insert(key.trim().to_string()) {
+            return;
+        }
+    }
+    for idx_sql in [
+        "CREATE INDEX idx_notifications_target_created ON notifications (target_type, target_role, created_at)",
+        "CREATE INDEX idx_notification_reads_user ON notification_reads (user_id, notification_id)",
+        "CREATE INDEX idx_users_role_id ON users (role_id, id)",
+    ] {
+        let _ = sqlx::query(idx_sql).execute(pool).await;
+    }
+}
+
 pub(crate) async fn connect_sqlite(path: &str) -> Result<sqlx::SqlitePool, String> {
     let trimmed = path.trim();
+    let normalized_key = trimmed.replace('\\', "/").to_ascii_lowercase();
+
+    let cache = SQLITE_POOLS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
+    // Held across pool creation so concurrent first calls share one pool.
+    let mut guard = cache.lock().await;
+    if let Some(pool) = guard.get(&normalized_key) {
+        return Ok(pool.clone());
+    }
+
     if let Some(parent) = Path::new(trimmed).parent() {
         if !parent.as_os_str().is_empty() && !parent.exists() {
             let _ = fs::create_dir_all(parent);
         }
     }
 
-    let normalized_key = trimmed.replace('\\', "/").to_ascii_lowercase();
     let needs_wal = {
         let set = WAL_INITIALIZED_PATHS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
         let guard = set.lock().unwrap_or_else(|e| e.into_inner());
@@ -925,10 +982,19 @@ pub(crate) async fn connect_sqlite(path: &str) -> Result<sqlx::SqlitePool, Strin
     if needs_wal {
         let set = WAL_INITIALIZED_PATHS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
         if let Ok(mut guard) = set.lock() {
-            guard.insert(normalized_key);
+            guard.insert(normalized_key.clone());
         }
     }
 
+    // Best-effort indexes for the notification poll (tables may not exist yet).
+    for idx_sql in [
+        "CREATE INDEX IF NOT EXISTS idx_notifications_target_created ON notifications (target_type, target_role, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_users_role_id ON users (role_id, id)",
+    ] {
+        let _ = sqlx::query(idx_sql).execute(&pool).await;
+    }
+
+    guard.insert(normalized_key, pool.clone());
     Ok(pool)
 }
 
@@ -940,20 +1006,16 @@ async fn test_sqlite_connection(path: String) -> Result<String, String> {
         .fetch_one(&pool)
         .await
         .map_err(|e| format!("Query failed: {}", e))?;
-    pool.close().await;
     Ok(result)
 }
 
 #[tauri::command]
 async fn test_mysql_connection(url: String) -> Result<String, String> {
-    let pool = sqlx::MySqlPool::connect(&url)
-        .await
-        .map_err(|e| format!("Connection failed: {}", e))?;
+    let pool = get_mysql_pool(&url).await?;
     let result: String = sqlx::query_scalar("SELECT 'OK'")
         .fetch_one(&pool)
         .await
         .map_err(|e| format!("Query failed: {}", e))?;
-    pool.close().await;
     Ok(result)
 }
 
@@ -998,16 +1060,12 @@ async fn verify_terminal(
                 .execute(&pool)
                 .await
                 .map_err(|e| format!("Failed to update terminal status: {}", e))?;
-            pool.close().await;
             Ok(true)
         } else {
-            pool.close().await;
             Ok(false)
         }
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection failed: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
             
         let record: Option<(i64,)> = sqlx::query_as(
             "SELECT id FROM client_pcs WHERE pc_name = ? AND ip_address = ? AND machine_no = ? AND machine_code = ?"
@@ -1026,10 +1084,8 @@ async fn verify_terminal(
                 .execute(&pool)
                 .await
                 .map_err(|e| format!("Failed to update terminal status: {}", e))?;
-            pool.close().await;
             Ok(true)
         } else {
-            pool.close().await;
             Ok(false)
         }
     }
@@ -1332,7 +1388,6 @@ async fn get_client_notifications(
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("Failed to fetch notifications: {}", e))?;
-        pool.close().await;
 
         let mut list = Vec::new();
         for r in rows {
@@ -1351,9 +1406,8 @@ async fn get_client_notifications(
         }
         Ok(list)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Failed to connect to database: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
+        ensure_notification_indexes_mysql(&pool, &db_path).await;
         let user_id: i64 = match sqlx::query_scalar("SELECT id FROM users WHERE role_id = 4 LIMIT 1")
             .fetch_optional(&pool)
             .await {
@@ -1375,7 +1429,6 @@ async fn get_client_notifications(
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("Failed to fetch notifications: {}", e))?;
-        pool.close().await;
 
         let mut list = Vec::new();
         for r in rows {
@@ -1425,7 +1478,6 @@ async fn get_all_client_notifications(
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("Failed to fetch all notifications: {}", e))?;
-        pool.close().await;
 
         let mut list = Vec::new();
         for r in rows {
@@ -1455,9 +1507,8 @@ async fn get_all_client_notifications(
         }
         Ok(list)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Failed to connect to database: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
+        ensure_notification_indexes_mysql(&pool, &db_path).await;
         let user_id: i64 = match sqlx::query_scalar("SELECT id FROM users WHERE role_id = 4 LIMIT 1")
             .fetch_optional(&pool)
             .await {
@@ -1480,7 +1531,6 @@ async fn get_all_client_notifications(
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("Failed to fetch all notifications: {}", e))?;
-        pool.close().await;
 
         let mut list = Vec::new();
         for r in rows {
@@ -1539,12 +1589,9 @@ async fn mark_client_notification_read(
         .await
         .map_err(|e| format!("Failed to mark notification as read: {}", e))?;
 
-        pool.close().await;
         Ok(())
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Failed to connect to database: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let user_id: i64 = match sqlx::query_scalar("SELECT id FROM users WHERE role_id = 4 LIMIT 1")
             .fetch_optional(&pool)
             .await {
@@ -1564,7 +1611,6 @@ async fn mark_client_notification_read(
         .await
         .map_err(|e| format!("Failed to mark notification as read: {}", e))?;
 
-        pool.close().await;
         Ok(())
     }
 }
@@ -1605,12 +1651,9 @@ async fn mark_all_client_notifications_read(
             .map_err(|e| format!("Failed to mark notification as read: {}", e))?;
         }
 
-        pool.close().await;
         Ok(())
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Failed to connect to database: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let user_id: i64 = match sqlx::query_scalar("SELECT id FROM users WHERE role_id = 4 LIMIT 1")
             .fetch_optional(&pool)
             .await {
@@ -1640,7 +1683,6 @@ async fn mark_all_client_notifications_read(
             .map_err(|e| format!("Failed to mark notification as read: {}", e))?;
         }
 
-        pool.close().await;
         Ok(())
     }
 }
@@ -1997,13 +2039,11 @@ async fn lookup_student(
             let role_id: Option<i64> = r.get("role_id");
             let level = role_id.unwrap_or(0);
             if level != 2 && level != 4 {
-                pool.close().await;
                 return Err("Login not allowed here. Only Students and Teachers are allowed.".to_string());
             }
 
             let status: Option<i64> = r.get("status");
             if status.unwrap_or(1) != 1 {
-                pool.close().await;
                 return Err("Your account has been suspended.".to_string());
             }
 
@@ -2027,7 +2067,6 @@ async fn lookup_student(
                     if let Some(due_days) = parse_date_to_days_since_epoch(due_str) {
                         let current_days = get_current_days_since_epoch();
                         if due_days - current_days < 0 {
-                            pool.close().await;
                             return Err("Your account has been suspended due to unpaid fees. Please contact administration.".to_string());
                         }
                     }
@@ -2054,7 +2093,6 @@ async fn lookup_student(
                 let current_pc = std::env::var("COMPUTERNAME").unwrap_or_default();
                 let current_pc_user = std::env::var("USERNAME").unwrap_or_default();
                 let local_active_pc = check_active_session_sqlite(&pool, user_id_val, &current_pc, &current_pc_user).await;
-                pool.close().await;
 
                 let hub_cfg = { sync_state.lock().await.config.clone() };
                 let hub_usage = sync_client::fetch_hub_usage_today(
@@ -2125,7 +2163,6 @@ async fn lookup_student(
                     "remaining_lab_seconds": remaining_lab_seconds
                 }))
             } else {
-                pool.close().await;
                 let u_id: i64 = r.get("user_id");
                 let full_name: String = r.get("full_name");
                 let u_avatar: Option<String> = r.get("user_avatar");
@@ -2157,13 +2194,10 @@ async fn lookup_student(
                 }))
             }
         } else {
-            pool.close().await;
             Err("Student not found with this Login ID".to_string())
         }
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let row = sqlx::query(query_str_mysql)
             .bind(&login_id)
             .fetch_optional(&pool)
@@ -2179,7 +2213,6 @@ async fn lookup_student(
                 .unwrap_or(0);
 
             if level != 2 && level != 4 {
-                pool.close().await;
                 return Err("Login not allowed here. Only Students and Teachers are allowed.".to_string());
             }
 
@@ -2190,7 +2223,6 @@ async fn lookup_student(
                 .unwrap_or(1);
 
             if status_val != 1 {
-                pool.close().await;
                 return Err("Your account has been suspended.".to_string());
             }
 
@@ -2216,7 +2248,6 @@ async fn lookup_student(
                     if let Some(due_days) = parse_date_to_days_since_epoch(due_str) {
                         let current_days = get_current_days_since_epoch();
                         if due_days - current_days < 0 {
-                            pool.close().await;
                             return Err("Your account has been suspended due to unpaid fees. Please contact administration.".to_string());
                         }
                     }
@@ -2229,7 +2260,6 @@ async fn lookup_student(
                 let current_pc = std::env::var("COMPUTERNAME").unwrap_or_default();
                 let current_pc_user = std::env::var("USERNAME").unwrap_or_default();
                 let active_pc = check_active_session_mysql(&pool, user_id_val, &current_pc, &current_pc_user).await;
-                pool.close().await;
                 if let Some(ref other_pc) = active_pc {
                     return Err(active_session_error(other_pc));
                 }
@@ -2256,7 +2286,6 @@ async fn lookup_student(
                     "payment_schedule": payment_schedule
                 }))
             } else {
-                pool.close().await;
                 let u_id = r.try_get::<i64, _>("user_id")
                     .or_else(|_| r.try_get::<i32, _>("user_id").map(|v| v as i64))
                     .unwrap_or(0);
@@ -2290,7 +2319,6 @@ async fn lookup_student(
                 }))
             }
         } else {
-            pool.close().await;
             Err("Student not found with this Login ID".to_string())
         }
     }
@@ -2353,20 +2381,17 @@ async fn student_login(
                 user_password == password_plain
             };
             if !valid {
-                pool.close().await;
                 return Err("Invalid Login ID or Password".to_string());
             }
 
             let role_id: Option<i64> = r.get("role_id");
             let level = role_id.unwrap_or(0);
             if level != 2 && level != 4 {
-                pool.close().await;
                 return Err("Login not allowed here. Only Students and Teachers are allowed.".to_string());
             }
 
             let status: Option<i64> = r.get("status");
             if status.unwrap_or(1) != 1 {
-                pool.close().await;
                 return Err("Your account has been suspended.".to_string());
             }
 
@@ -2377,7 +2402,6 @@ async fn student_login(
                     if let Some(due_days) = parse_date_to_days_since_epoch(due_str) {
                         let current_days = get_current_days_since_epoch();
                         if due_days - current_days < 0 {
-                            pool.close().await;
                             return Err("Your account has been suspended due to unpaid fees. Please contact administration.".to_string());
                         }
                     }
@@ -2405,7 +2429,6 @@ async fn student_login(
                 let current_pc_user = detected_pc_user.as_deref().unwrap_or("");
                 let local_active_pc = check_active_session_sqlite(&pool, user_id_val, current_pc, current_pc_user).await;
                 if let Some(ref other_pc) = local_active_pc {
-                    pool.close().await;
                     return Err(active_session_error(other_pc));
                 }
                 let closed_ids = close_same_pc_open_sessions_sqlite(&pool, user_id_val, current_pc, current_pc_user).await;
@@ -2427,7 +2450,6 @@ async fn student_login(
                         if let Some(ref reason) = hu.schedule_blocked {
                             let pt = hu.practical_time.as_deref().unwrap_or("scheduled time");
                             let st = hu.server_time.as_deref().unwrap_or("");
-                            pool.close().await;
                             if reason == "before" {
                                 return Err(format!("PRACTICAL_NOT_STARTED|{}|{}", pt, st));
                             } else if reason == "ended" {
@@ -2445,7 +2467,6 @@ async fn student_login(
                     None => (local_used, local_limit, None, None),
                 };
                 if let Some(ref other_pc) = active_pc {
-                    pool.close().await;
                     return Err(active_session_error(other_pc));
                 }
                 if let Some(limit) = limit_opt {
@@ -2455,7 +2476,6 @@ async fn student_login(
                             .await
                             .ok()
                             .flatten();
-                        pool.close().await;
                         return Err(format!(
                             "PRACTICAL_SESSION_COMPLETED|{}|{}",
                             limit,
@@ -2518,7 +2538,6 @@ async fn student_login(
                     });
                 }
             }
-            pool.close().await;
 
             if level == 4 {
                 let s_id: Option<i64> = r.get("student_id");
@@ -2585,13 +2604,10 @@ async fn student_login(
                 }))
             }
         } else {
-            pool.close().await;
             Err("Invalid Login ID or Password".to_string())
         }
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let row = sqlx::query(query_str_mysql)
             .bind(&login_id)
             .fetch_optional(&pool)
@@ -2607,7 +2623,6 @@ async fn student_login(
                 user_password == password_plain
             };
             if !valid {
-                pool.close().await;
                 return Err("Invalid Login ID or Password".to_string());
             }
 
@@ -2618,7 +2633,6 @@ async fn student_login(
                 .unwrap_or(0);
 
             if level != 2 && level != 4 {
-                pool.close().await;
                 return Err("Login not allowed here. Only Students and Teachers are allowed.".to_string());
             }
 
@@ -2629,7 +2643,6 @@ async fn student_login(
                 .unwrap_or(1);
 
             if status_val != 1 {
-                pool.close().await;
                 return Err("Your account has been suspended.".to_string());
             }
 
@@ -2640,7 +2653,6 @@ async fn student_login(
                     if let Some(due_days) = parse_date_to_days_since_epoch(due_str) {
                         let current_days = get_current_days_since_epoch();
                         if due_days - current_days < 0 {
-                            pool.close().await;
                             return Err("Your account has been suspended due to unpaid fees. Please contact administration.".to_string());
                         }
                     }
@@ -2658,7 +2670,6 @@ async fn student_login(
                     detected_pc_name.as_deref().unwrap_or(""),
                     detected_pc_user.as_deref().unwrap_or(""),
                 ).await {
-                    pool.close().await;
                     return Err(active_session_error(other_pc));
                 }
             }
@@ -2698,7 +2709,6 @@ async fn student_login(
             .execute(&pool).await;
             
             let login_history_id = result.ok().map(|res| res.last_insert_id() as i64);
-            pool.close().await;
 
             if level == 4 {
                 let s_id: Option<i64> = r.try_get("student_id").unwrap_or(None);
@@ -2761,7 +2771,6 @@ async fn student_login(
                 }))
             }
         } else {
-            pool.close().await;
             Err("Invalid Login ID or Password".to_string())
         }
     }
@@ -2794,7 +2803,6 @@ async fn change_student_password(
             .map_err(|e| format!("Database error: {}", e))?;
 
         let Some(ur) = user_row else {
-            pool.close().await;
             return Err("Account not found".to_string());
         };
 
@@ -2806,7 +2814,6 @@ async fn change_student_password(
         };
 
         if !valid {
-            pool.close().await;
             return Err("Current password is incorrect".to_string());
         }
 
@@ -2853,12 +2860,9 @@ async fn change_student_password(
             }
         }
 
-        pool.close().await;
         Ok("Password changed successfully".to_string())
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         use sqlx::Row;
 
         let user_row = sqlx::query("SELECT id, password FROM users WHERE username = ?")
@@ -2868,7 +2872,6 @@ async fn change_student_password(
             .map_err(|e| format!("Database error: {}", e))?;
 
         let Some(ur) = user_row else {
-            pool.close().await;
             return Err("Account not found".to_string());
         };
 
@@ -2880,7 +2883,6 @@ async fn change_student_password(
         };
 
         if !valid {
-            pool.close().await;
             return Err("Current password is incorrect".to_string());
         }
 
@@ -2897,7 +2899,6 @@ async fn change_student_password(
             .execute(&pool)
             .await;
 
-        pool.close().await;
         Ok("Password changed successfully".to_string())
     }
 }
@@ -2942,7 +2943,6 @@ async fn get_student_profile(
             .fetch_optional(&pool)
             .await
             .map_err(|e| format!("Failed to fetch student profile: {}", e))?;
-        pool.close().await;
 
         if let Some(r) = row {
             use sqlx::Row;
@@ -2970,9 +2970,7 @@ async fn get_student_profile(
             Err("Student not found".to_string())
         }
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Failed to connect to database: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
 
         let has_course_name = {
             let cols: Vec<(String,)> = sqlx::query_as("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'courses' AND COLUMN_NAME = 'course_name'")
@@ -3007,7 +3005,6 @@ async fn get_student_profile(
             .fetch_optional(&pool)
             .await
             .map_err(|e| format!("Failed to fetch student profile: {}", e))?;
-        pool.close().await;
 
         if let Some(r) = row {
             use sqlx::Row;
@@ -3068,7 +3065,6 @@ async fn get_student_fee_details(
         .await
         .map_err(|e| format!("Failed to fetch payments: {}", e))?;
 
-        pool.close().await;
 
         let mut payments = Vec::new();
         let mut total_paid: f64 = 0.0;
@@ -3121,9 +3117,7 @@ async fn get_student_fee_details(
             "payments": payments
         }))
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Failed to connect to database: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         
         let fee_row = sqlx::query(
             "SELECT CAST(f.total_fees AS DOUBLE) as total_fees, 
@@ -3152,7 +3146,6 @@ async fn get_student_fee_details(
         .await
         .map_err(|e| format!("Failed to fetch payments: {}", e))?;
 
-        pool.close().await;
 
         let mut payments = Vec::new();
         let mut total_paid: f64 = 0.0;
@@ -3234,11 +3227,8 @@ async fn logout(
                 let _ = sync_client::run_sync_cycle(&st, None).await;
             });
         }
-        pool.close().await;
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let _ = sqlx::query(
             "UPDATE login_history
              SET logout_at = NOW(),
@@ -3249,7 +3239,6 @@ async fn logout(
         .bind(login_history_id)
         .execute(&pool)
         .await;
-        pool.close().await;
     }
     Ok(())
 }
@@ -3280,11 +3269,8 @@ async fn heartbeat_lab_usage(
                 let _ = sync_client::run_sync_cycle(&st, None).await;
             });
         }
-        pool.close().await;
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let _ = sqlx::query(
             "UPDATE login_history
              SET usage_minute = GREATEST(0, TIMESTAMPDIFF(MINUTE, login_at, NOW())),
@@ -3294,7 +3280,6 @@ async fn heartbeat_lab_usage(
         .bind(login_history_id)
         .execute(&pool)
         .await;
-        pool.close().await;
     }
     Ok(())
 }
@@ -3450,7 +3435,6 @@ async fn get_tech_vocabulary(
             .await
             .unwrap_or(0);
             if has_table == 0 {
-                pool.close().await;
                 return Ok(serde_json::json!({ "total": 0, "items": [], "categories": [] }));
             }
 
@@ -3512,7 +3496,6 @@ async fn get_tech_vocabulary(
                 "SELECT DISTINCT COALESCE(category,'') FROM tech_vocabulary WHERE COALESCE(category,'') != '' ORDER BY category ASC",
             ).fetch_all(&pool).await.unwrap_or_default();
 
-            pool.close().await;
             return Ok(serde_json::json!({
                 "total": total,
                 "items": items,
@@ -3595,6 +3578,15 @@ fn get_shared_db_config() -> Option<SharedDbConfig> {
         });
     }
     None
+}
+
+/// Central-MySQL mode: all PCs read/write the shared MySQL directly, so the hub
+/// SQLite replication loop (outbox push / pull) must not run. SQLite-only sync.
+pub(crate) fn configured_db_type_is_sqlite() -> bool {
+    match get_shared_db_config() {
+        Some(cfg) => cfg.db_type.trim().eq_ignore_ascii_case("sqlite"),
+        None => true,
+    }
 }
 
 fn parse_ims_db_config_json(
@@ -3930,7 +3922,6 @@ async fn get_desktop_highlight(
         .await
         .ok()
         .flatten();
-        pool.close().await;
         if let Some(b) = biz {
             use sqlx::Row;
             return Ok(serde_json::json!({
@@ -3999,7 +3990,6 @@ async fn get_login_history(
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
 
         let mut list = Vec::new();
         for r in rows {
@@ -4026,9 +4016,7 @@ async fn get_login_history(
         }
         Ok(serde_json::json!(list))
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let mut final_user_id = user_id;
         if let Ok(count) = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM login_history WHERE user_id = ?"
@@ -4060,7 +4048,6 @@ async fn get_login_history(
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
 
         let mut list = Vec::new();
         for r in rows {

@@ -319,7 +319,6 @@ pub async fn pair_and_bootstrap(
 
     let boot_json: Value = boot_resp.json().await.map_err(|e| e.to_string())?;
     if let Some(err) = boot_json.get("error").and_then(|v| v.as_str()) {
-        pool.close().await;
         return Err(err.to_string());
     }
 
@@ -333,7 +332,6 @@ pub async fn pair_and_bootstrap(
             }
         }
     }
-    pool.close().await;
 
     let last_seq = boot_json.get("lastSeq").and_then(|v| v.as_i64()).unwrap_or(0);
     let ui_mode = boot_json
@@ -456,6 +454,11 @@ where
 }
 
 pub async fn run_sync_cycle(state: &SharedSyncState, app: Option<&tauri::AppHandle>) -> Result<(), String> {
+    // SQLite-only: in central MySQL mode every PC uses the shared DB directly,
+    // so hub replication would only churn a local SQLite copy nobody reads.
+    if !crate::configured_db_type_is_sqlite() {
+        return Ok(());
+    }
     let cfg = {
         let mut s = state.lock().await;
         if !s.config.paired || s.is_syncing {
@@ -554,7 +557,6 @@ async fn run_sync_inner(mut cfg: CimsHubConfig, state: &SharedSyncState) -> Resu
             e
         })?;
         if let Some(err) = boot_json.get("error").and_then(|v| v.as_str()) {
-            pool.close().await;
             return Err(err.to_string());
         }
         if let Some(tables) = boot_json.get("tables").and_then(|v| v.as_object()) {
@@ -595,7 +597,6 @@ async fn run_sync_inner(mut cfg: CimsHubConfig, state: &SharedSyncState) -> Resu
         })
         .await?;
         if let Some(err) = pull_json.get("error").and_then(|v| v.as_str()) {
-            pool.close().await;
             return Err(err.to_string());
         }
 
@@ -643,7 +644,6 @@ async fn run_sync_inner(mut cfg: CimsHubConfig, state: &SharedSyncState) -> Resu
         }
     }
 
-    pool.close().await;
     let ui_mode = cfg.ui_mode.clone();
     cfg.last_sync_at = Some(chrono_now_local());
     let _ = save_hub_config(&cfg);
@@ -735,6 +735,12 @@ pub async fn fetch_hub_usage_today(
 }
 
 pub fn spawn_background_sync(state: SharedSyncState, app: tauri::AppHandle) {
+    // SQLite-only gate: do not even spawn the loop in central MySQL mode.
+    // (Hub auth/usage/schedule calls and the port-9001 WebSocket are separate
+    // and keep working in both modes.)
+    if !crate::configured_db_type_is_sqlite() {
+        return;
+    }
     tokio::spawn(async move {
         {
             let mut s = state.lock().await;
@@ -745,7 +751,12 @@ pub fn spawn_background_sync(state: SharedSyncState, app: tauri::AppHandle) {
         }
         loop {
             let _ = run_sync_cycle(&state, Some(&app)).await;
-            sleep(Duration::from_secs(5)).await;
+            // 30s + up to 10s jitter so all PCs do not sync on the same tick.
+            let jitter_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| (d.subsec_millis() % 10) as u64)
+                .unwrap_or(0);
+            sleep(Duration::from_secs(30 + jitter_secs)).await;
         }
     });
 }

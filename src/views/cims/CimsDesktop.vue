@@ -1349,8 +1349,10 @@ const dbPath = computed(() => {
   }
 });
 
+let notifFetchInFlight = false;
 async function fetchNotifications() {
-  if (!setupStore.isConfigured) return;
+  if (!setupStore.isConfigured || notifFetchInFlight) return;
+  notifFetchInFlight = true;
   try {
     const list = await invoke("get_client_notifications", {
       dbType: setupStore.dbType,
@@ -1359,6 +1361,8 @@ async function fetchNotifications() {
     notifications.value = list;
   } catch (err) {
     console.error("Failed to fetch notifications from database:", err);
+  } finally {
+    notifFetchInFlight = false;
   }
 }
 
@@ -1758,6 +1762,15 @@ function handleKeydown(e) {
 }
 
 let notifIntervalId = null;
+let notifPollStopped = false;
+// Poll every 30s (+ up to 10s jitter), scheduled only after the previous
+// fetch finishes so a slow DB cannot stack overlapping invokes.
+function scheduleNotificationPoll() {
+  notifIntervalId = setTimeout(async () => {
+    await fetchNotifications();
+    if (!notifPollStopped) scheduleNotificationPoll();
+  }, 30000 + Math.floor(Math.random() * 10000));
+}
 
 onMounted(async () => {
   window.addEventListener('keydown', handleKeydown)
@@ -1778,7 +1791,7 @@ onMounted(async () => {
 
   // Fetch database notifications initially and poll periodically
   await fetchNotifications();
-  notifIntervalId = setInterval(fetchNotifications, 10000);
+  scheduleNotificationPoll();
 
   try {
     const apps = await invoke('get_installed_apps');
@@ -1807,8 +1820,9 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
+  notifPollStopped = true;
   if (notifIntervalId) {
-    clearInterval(notifIntervalId);
+    clearTimeout(notifIntervalId);
   }
 })
 </script>

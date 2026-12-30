@@ -6,10 +6,7 @@ use tokio::sync::{Mutex, mpsc};
 use tokio::time::{sleep, Duration};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use tauri::Emitter;
-
-use crate::screen_capture;
 
 /// Connection status
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
@@ -69,6 +66,7 @@ impl WsState {
 }
 
 /// Protocol byte markers for binary messages
+#[allow(dead_code)] // screen sharing disabled in CIMS; marker kept for protocol compat
 const MARKER_CLIENT_FRAME: u8 = 0x01;
 const MARKER_TEACHER_FRAME: u8 = 0x02;
 const MARKER_CLIENT_FILE: u8 = 0x03;
@@ -139,84 +137,14 @@ pub async fn start_ws_loop(
                     continue;
                 }
 
-                // Spawn screen capture sender task
-                let tx_capture = tx.clone();
-                let state_capture = state.clone();
-                let capture_handle = tokio::spawn(async move {
-                    loop {
-                        // Check if still running
-                        {
-                            let s = state_capture.lock().await;
-                            if !s.is_running || s.status != WsStatus::Connected {
-                                break;
-                            }
-                        }
+                // Screen sharing is disabled in CIMS: this client never
+                // captures or sends screen frames. The socket is kept only
+                // for chat / file / admin commands.
 
-                        // Capture screen
-                        match screen_capture::capture_jpeg(30) {
-                            Ok(jpeg_data) => {
-                                // Build binary message: [0x01] + JPEG bytes
-                                let mut frame_msg = Vec::with_capacity(1 + jpeg_data.len());
-                                frame_msg.push(MARKER_CLIENT_FRAME);
-                                frame_msg.extend_from_slice(&jpeg_data);
-
-                                // Send via the outbound channel
-                                if tx_capture.send(OutboundMsg::Chat(String::new())).await.is_err() {
-                                    break;
-                                }
-                                // We need to send binary directly — use a separate approach
-                                // Actually, let's handle frame sending inline
-                                drop(frame_msg); // We'll handle this differently
-                            }
-                            Err(e) => {
-                                eprintln!("[ws_client] Screen capture failed: {}", e);
-                            }
-                        }
-
-                        sleep(Duration::from_millis(1000)).await;
-                    }
-                });
-
-                // We need a different approach: use a single write task
-                // that handles both screen frames and outbound messages
-                drop(capture_handle); // Cancel the above — redesign below
-
-                // Combined write loop: captures screen + handles outbound messages
-                let app_write = app_handle.clone();
-                let client_info_clone = client_info.clone();
-                let _ = client_info_clone; // suppress warning
-                let _ = app_write;
-
-                let write_state = state.clone();
+                // Write loop: outbound chat/file/admin messages only.
                 let write_handle = tokio::spawn(async move {
-                    let mut interval = tokio::time::interval(Duration::from_millis(1000));
                     loop {
                         tokio::select! {
-                            _ = interval.tick() => {
-                                // Check if still connected
-                                {
-                                    let s = write_state.lock().await;
-                                    if !s.is_running || s.status != WsStatus::Connected {
-                                        break;
-                                    }
-                                }
-
-                                // Capture and send screen frame
-                                match screen_capture::capture_jpeg(30) {
-                                    Ok(jpeg_data) => {
-                                        let mut frame_msg = Vec::with_capacity(1 + jpeg_data.len());
-                                        frame_msg.push(MARKER_CLIENT_FRAME);
-                                        frame_msg.extend_from_slice(&jpeg_data);
-                                        if let Err(e) = write.send(Message::Binary(frame_msg.into())).await {
-                                            eprintln!("[ws_client] Failed to send frame: {}", e);
-                                            break;
-                                        }
-                                    }
-                                    Err(e) => {
-                                        eprintln!("[ws_client] Capture failed: {}", e);
-                                    }
-                                }
-                            }
                             msg = rx.recv() => {
                                 match msg {
                                     Some(OutboundMsg::Chat(text)) => {
@@ -367,12 +295,8 @@ async fn handle_text_message(
             let action = parsed.get("action").and_then(|v| v.as_str()).unwrap_or("");
             handle_admin_command(action, &parsed, state, app).await;
         }
-        "screen_share_start" => {
-            let _ = app.emit("ws:screen-share-started", serde_json::json!({}));
-        }
-        "screen_share_stop" => {
-            let _ = app.emit("ws:screen-share-stopped", serde_json::json!({}));
-        }
+        // Screen sharing is disabled in CIMS — ignore share requests.
+        "screen_share_start" | "screen_share_stop" => {}
         "sync:wake" => {
             let _ = app.emit("sync:wake", serde_json::json!({}));
         }
@@ -407,12 +331,7 @@ async fn handle_binary_message(
 
     match marker {
         MARKER_TEACHER_FRAME => {
-            // Teacher's screen frame — send as base64 data URL to frontend
-            let b64 = BASE64.encode(payload);
-            let data_url = format!("data:image/jpeg;base64,{}", b64);
-            let _ = app.emit("ws:teacher-frame", serde_json::json!({
-                "data": data_url
-            }));
+            // Screen sharing disabled in CIMS — drop incoming teacher frames.
         }
         MARKER_TEACHER_FILE => {
             // Teacher file: filename\0 + file bytes

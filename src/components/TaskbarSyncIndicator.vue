@@ -82,11 +82,16 @@ const tooltipText = computed(() => {
   return parts.join(" | ");
 });
 
+let refreshInFlight = false;
 async function refreshStatus() {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
   try {
     syncStatus.value = await invoke<HubSyncStatus>("get_hub_sync_status");
   } catch (err) {
     console.error("Failed to fetch sync status:", err);
+  } finally {
+    refreshInFlight = false;
   }
 }
 
@@ -106,7 +111,7 @@ async function triggerSync() {
 
 onMounted(async () => {
   await refreshStatus();
-  pollTimer = setInterval(refreshStatus, 10_000);
+  pollTimer = setInterval(refreshStatus, 30_000);
   unlistenSync = await listen("sync:updated", () => {
     syncError.value = "";
     void refreshStatus();

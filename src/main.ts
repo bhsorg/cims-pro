@@ -10,7 +10,7 @@ if (import.meta.env.PROD) {
   window.addEventListener(
     "keydown",
     (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase();
+      const key = (e.key || "").toLowerCase();
       const ctrl = e.ctrlKey || e.metaKey;
       const shift = e.shiftKey;
       const alt = e.altKey;

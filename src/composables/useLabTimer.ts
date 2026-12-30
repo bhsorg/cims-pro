@@ -20,7 +20,8 @@ export function useLabTimer() {
   const labWarning = ref<string>("");
 
   let countdownTimer: ReturnType<typeof setInterval> | null = null;
-  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+  let heartbeatInFlight = false;
   let expiredHandled = false;
 
   const formattedRemaining = computed(() => {
@@ -41,8 +42,10 @@ export function useLabTimer() {
   }
 
   async function sendHeartbeat() {
+    if (heartbeatInFlight) return;
     const lhId = authStore.user?.login_history_id;
     if (!lhId) return;
+    heartbeatInFlight = true;
     try {
       await invoke("heartbeat_lab_usage", {
         dbType: setupStore.dbType,
@@ -51,7 +54,19 @@ export function useLabTimer() {
       });
     } catch (err) {
       console.error("[useLabTimer] Heartbeat failed:", err);
+    } finally {
+      heartbeatInFlight = false;
     }
+  }
+
+  // 60s + up to 10s jitter, scheduled only after the previous run finishes,
+  // so a slow DB cannot stack up overlapping heartbeat invokes on all PCs.
+  function scheduleHeartbeat() {
+    heartbeatTimer = setTimeout(() => {
+      void sendHeartbeat().then(() => {
+        if (!expiredHandled) scheduleHeartbeat();
+      });
+    }, 60_000 + Math.floor(Math.random() * 10_000));
   }
 
   async function handleTimeExpired() {
@@ -59,7 +74,7 @@ export function useLabTimer() {
     expiredHandled = true;
 
     if (countdownTimer) clearInterval(countdownTimer);
-    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (heartbeatTimer) clearTimeout(heartbeatTimer);
 
     const lhId = authStore.user?.login_history_id;
     if (lhId) {
@@ -85,7 +100,7 @@ export function useLabTimer() {
 
   onMounted(() => {
     if (authStore.user?.login_history_id) {
-      heartbeatTimer = setInterval(sendHeartbeat, 15_000);
+      scheduleHeartbeat();
     }
 
     if (authStore.user?.role_id !== 4) {
@@ -132,7 +147,7 @@ export function useLabTimer() {
 
   onUnmounted(() => {
     if (countdownTimer) clearInterval(countdownTimer);
-    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (heartbeatTimer) clearTimeout(heartbeatTimer);
   });
 
   return {

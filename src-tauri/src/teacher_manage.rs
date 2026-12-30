@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 
-use crate::{connect_sqlite, sync_client};
+use crate::{connect_sqlite, get_mysql_pool, sync_client};
 
 #[derive(Debug, Serialize)]
 pub struct TeacherStudentItem {
@@ -87,11 +87,8 @@ pub async fn teacher_get_meta(
                 "title": r.try_get::<String, _>("title").unwrap_or_default(),
             }));
         }
-        pool.close().await;
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         for r in sqlx::query("SELECT id, COALESCE(course_name, '') AS title FROM courses ORDER BY course_name ASC")
             .fetch_all(&pool).await.unwrap_or_default()
         {
@@ -122,7 +119,6 @@ pub async fn teacher_get_meta(
             let id = r.try_get::<i64, _>("id").or_else(|_| r.try_get::<i32, _>("id").map(|v| v as i64)).unwrap_or(0);
             syllabus.push(json!({ "id": id, "title": r.try_get::<String, _>("title").unwrap_or_default() }));
         }
-        pool.close().await;
     }
 
     Ok(json!({
@@ -158,7 +154,6 @@ pub async fn teacher_get_students(
             .fetch_all(&pool)
             .await
             .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
 
         for r in rows {
             let fn_str: String = r.try_get("first_name").unwrap_or_default();
@@ -181,14 +176,11 @@ pub async fn teacher_get_students(
             });
         }
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let rows = sqlx::query(sql)
             .fetch_all(&pool)
             .await
             .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
 
         for r in rows {
             let fn_str: String = r.try_get("first_name").unwrap_or_default();
@@ -236,7 +228,6 @@ pub async fn teacher_get_attendance(
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
         for r in rows {
             list.push(json!({
                 "student_id": r.try_get::<i64, _>("student_id").unwrap_or(0),
@@ -245,9 +236,7 @@ pub async fn teacher_get_attendance(
             }));
         }
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let rows = sqlx::query(
             "SELECT student_id, status, COALESCE(remarks, '') AS remarks
              FROM institute_attendance
@@ -257,7 +246,6 @@ pub async fn teacher_get_attendance(
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
         for r in rows {
             let sid = r
                 .try_get::<i64, _>("student_id")
@@ -336,7 +324,6 @@ pub async fn teacher_save_attendance(
                 .await;
             }
         }
-        pool.close().await;
         if is_paired {
             let st = sync_state.inner().clone();
             tokio::spawn(async move {
@@ -344,9 +331,7 @@ pub async fn teacher_save_attendance(
             });
         }
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         for entry in &entries {
             sqlx::query(
                 "INSERT INTO institute_attendance (student_id, course_id, theory_id, practical_id, date, status, remarks, marked_by, updated_at)
@@ -370,7 +355,6 @@ pub async fn teacher_save_attendance(
             .map_err(|e| format!("Failed to save attendance: {}", e))?;
             saved += 1;
         }
-        pool.close().await;
     }
     Ok(saved)
 }
@@ -453,12 +437,9 @@ pub async fn teacher_add_payment(
                 let _ = sync_client::run_sync_cycle(&st, None).await;
             });
         }
-        pool.close().await;
         Ok(new_id)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let res = sqlx::query(
             "INSERT INTO institute_payments (student_id, amount, payment_date, payment_mode, reference_no, receipt_no, remarks, created_by, cash_amount, upi_amount, created_at, modified_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
@@ -477,7 +458,6 @@ pub async fn teacher_add_payment(
         .await
         .map_err(|e| format!("Failed to add payment: {}", e))?;
         let new_id = res.last_insert_id() as i64;
-        pool.close().await;
         Ok(new_id)
     }
 }
@@ -501,7 +481,6 @@ pub async fn teacher_get_questions(
             .fetch_all(&pool)
             .await
             .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
         for r in rows {
             list.push(json!({
                 "id": r.try_get::<i64, _>("id").unwrap_or(0),
@@ -515,14 +494,11 @@ pub async fn teacher_get_questions(
             }));
         }
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let rows = sqlx::query(sql)
             .fetch_all(&pool)
             .await
             .map_err(|e| format!("Database error: {}", e))?;
-        pool.close().await;
         for r in rows {
             let id = r
                 .try_get::<i64, _>("id")
@@ -716,7 +692,6 @@ pub async fn teacher_add_question(
                 .await;
             }
         }
-        pool.close().await;
         if is_paired {
             let st = sync_state.inner().clone();
             tokio::spawn(async move {
@@ -725,9 +700,7 @@ pub async fn teacher_add_question(
         }
         Ok(q_id)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let res = sqlx::query(
             "INSERT INTO question_bank (department_id, question_type, question_language, difficulty_level, question_text, question_text_secondary, default_marks, negative_marks, explanation, status, created_at, modified_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NOW(), NOW())",
@@ -775,7 +748,6 @@ pub async fn teacher_add_question(
             .await
             .map_err(|e| format!("Failed to add question option: {}", e))?;
         }
-        pool.close().await;
         Ok(q_id)
     }
 }
@@ -828,7 +800,6 @@ pub async fn teacher_get_question_detail(
             .fetch_all(&pool)
             .await
             .unwrap_or_default();
-        pool.close().await;
 
         Ok(json!({
             "id": r.try_get::<i64, _>("id").unwrap_or(0),
@@ -846,9 +817,7 @@ pub async fn teacher_get_question_detail(
             "options": opts,
         }))
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let r = sqlx::query(q_sql)
             .bind(question_id)
             .fetch_optional(&pool)
@@ -888,7 +857,6 @@ pub async fn teacher_get_question_detail(
             .try_get::<i64, _>("id")
             .or_else(|_| r.try_get::<i32, _>("id").map(|v| v as i64))
             .unwrap_or(0);
-        pool.close().await;
 
         Ok(json!({
             "id": id,
@@ -1010,11 +978,8 @@ pub async fn teacher_update_question(
             .await
             .map_err(|e| format!("Failed to update question option: {}", e))?;
         }
-        pool.close().await;
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         sqlx::query(
             "UPDATE question_bank
              SET department_id = ?, question_type = ?, question_language = ?, difficulty_level = ?,
@@ -1078,7 +1043,6 @@ pub async fn teacher_update_question(
             .await
             .map_err(|e| format!("Failed to update question option: {}", e))?;
         }
-        pool.close().await;
     }
     Ok(())
 }
@@ -1096,17 +1060,13 @@ pub async fn teacher_delete_question(
             .execute(&pool)
             .await
             .map_err(|e| format!("Failed to delete question: {}", e))?;
-        pool.close().await;
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("Database connection error: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         sqlx::query("UPDATE question_bank SET status = 0, modified_at = NOW() WHERE id = ?")
             .bind(question_id)
             .execute(&pool)
             .await
             .map_err(|e| format!("Failed to delete question: {}", e))?;
-        pool.close().await;
     }
     Ok(())
 }

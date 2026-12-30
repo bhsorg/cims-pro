@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
-use crate::connect_sqlite;
+use crate::{connect_sqlite, get_mysql_pool};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StudentExamInfo {
@@ -68,8 +68,19 @@ pub struct StudentResponseInput {
     pub selected_option_id: Option<i64>,
 }
 
-// Helper to ensure database tables exist on the client's DB (SQLite or MySQL)
+static EXAM_TABLES_ENSURED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+
+// Helper to ensure database tables exist on the client's DB (SQLite or MySQL).
+// Runs the DDL once per process per DB; every exam command used to re-run it.
 async fn ensure_exam_tables(db_type: &str, db_path: &str) -> Result<(), String> {
+    let ensured_key = format!("{}:{}", db_type, db_path);
+    {
+        let set = EXAM_TABLES_ENSURED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let guard = set.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.contains(&ensured_key) {
+            return Ok(());
+        }
+    }
     if db_type == "sqlite" {
         let pool = connect_sqlite(db_path).await?;
         
@@ -110,11 +121,8 @@ async fn ensure_exam_tables(db_type: &str, db_path: &str) -> Result<(), String> 
         .await
         .map_err(|e| format!("Failed to create SQLite student_exam_responses: {}", e))?;
 
-        pool.close().await;
     } else {
-        let pool = sqlx::MySqlPool::connect(db_path)
-            .await
-            .map_err(|e| format!("MySQL connection failed: {}", e))?;
+        let pool = get_mysql_pool(db_path).await?;
 
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS student_exam_attempts (
@@ -153,7 +161,11 @@ async fn ensure_exam_tables(db_type: &str, db_path: &str) -> Result<(), String> 
         .await
         .map_err(|e| format!("Failed to create MySQL student_exam_responses: {}", e))?;
 
-        pool.close().await;
+    }
+    {
+        let set = EXAM_TABLES_ENSURED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let mut guard = set.lock().unwrap_or_else(|e| e.into_inner());
+        guard.insert(ensured_key);
     }
     Ok(())
 }
@@ -203,7 +215,6 @@ pub async fn get_student_exams(
             .fetch_all(&pool)
             .await
             .map_err(|e| format!("SQLite query failed: {}", e))?;
-        pool.close().await;
 
         let exams = rows.into_iter().map(|r| StudentExamInfo {
             id: r.get("id"),
@@ -223,9 +234,7 @@ pub async fn get_student_exams(
 
         Ok(exams)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("MySQL connection failed: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let rows = sqlx::query(sql)
             .bind(student_id)
             .bind(student_id)
@@ -233,7 +242,6 @@ pub async fn get_student_exams(
             .fetch_all(&pool)
             .await
             .map_err(|e| format!("MySQL query failed: {}", e))?;
-        pool.close().await;
 
         let exams = rows.into_iter().map(|r| {
             let attempt_status: Option<i64> = r.try_get::<Option<i64>, _>("attempt_status")
@@ -339,12 +347,9 @@ pub async fn get_exam_questions_for_student(
                 options,
             });
         }
-        pool.close().await;
         Ok(questions)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("MySQL connection failed: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let q_rows = sqlx::query(q_sql)
             .bind(exam_id)
             .fetch_all(&pool)
@@ -387,7 +392,6 @@ pub async fn get_exam_questions_for_student(
                 options,
             });
         }
-        pool.close().await;
         Ok(questions)
     }
 }
@@ -415,7 +419,6 @@ pub async fn start_exam_attempt(
         .unwrap_or_default();
 
         if let Some(id) = existing {
-            pool.close().await;
             return Ok(id);
         }
 
@@ -430,7 +433,6 @@ pub async fn start_exam_attempt(
         .unwrap_or_default();
 
         if completed.is_some() {
-            pool.close().await;
             return Err("You have already completed this examination.".to_string());
         }
 
@@ -445,12 +447,9 @@ pub async fn start_exam_attempt(
         .map_err(|e| format!("SQLite start attempt failed: {}", e))?;
 
         let id = res.last_insert_rowid();
-        pool.close().await;
         Ok(id)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("MySQL connection failed: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
             
         let existing: Option<i64> = sqlx::query_scalar(
             "SELECT id FROM student_exam_attempts WHERE student_id = ? AND exam_id = ? AND status = 0 LIMIT 1"
@@ -462,7 +461,6 @@ pub async fn start_exam_attempt(
         .unwrap_or_default();
 
         if let Some(id) = existing {
-            pool.close().await;
             return Ok(id);
         }
 
@@ -476,7 +474,6 @@ pub async fn start_exam_attempt(
         .unwrap_or_default();
 
         if completed.is_some() {
-            pool.close().await;
             return Err("You have already completed this examination.".to_string());
         }
 
@@ -491,7 +488,6 @@ pub async fn start_exam_attempt(
         .map_err(|e| format!("MySQL start attempt failed: {}", e))?;
 
         let id = res.last_insert_id() as i64;
-        pool.close().await;
         Ok(id)
     }
 }
@@ -644,7 +640,6 @@ pub async fn submit_exam_attempt(
         .map_err(|e| format!("Failed to update attempt summary: {}", e))?;
 
         tx.commit().await.map_err(|e| e.to_string())?;
-        pool.close().await;
 
         Ok(SubmitResultSummary {
             attempt_id,
@@ -657,9 +652,7 @@ pub async fn submit_exam_attempt(
             status: 1,
         })
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("MySQL connection failed: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
 
         let (exam_id, _student_id): (i64, i64) = sqlx::query_as(
@@ -780,7 +773,6 @@ pub async fn submit_exam_attempt(
         .map_err(|e| format!("Failed to update attempt summary: {}", e))?;
 
         tx.commit().await.map_err(|e| e.to_string())?;
-        pool.close().await;
 
         Ok(SubmitResultSummary {
             attempt_id,
@@ -855,7 +847,6 @@ pub async fn get_student_exam_attempts(
             .fetch_all(&pool)
             .await
             .map_err(|e| format!("SQLite query failed: {}", e))?;
-        pool.close().await;
 
         let list = rows.into_iter().map(|r| StudentExamAttemptDetail {
             id: r.get("id"),
@@ -876,9 +867,7 @@ pub async fn get_student_exam_attempts(
 
         Ok(list)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("MySQL connection failed: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let sql_mysql = "
             SELECT 
                 att.id,
@@ -905,7 +894,6 @@ pub async fn get_student_exam_attempts(
             .fetch_all(&pool)
             .await
             .map_err(|e| format!("MySQL query failed: {}", e))?;
-        pool.close().await;
 
         let list = rows.into_iter().map(|r| {
             let id: i64 = r.try_get::<i64, _>("id").or_else(|_| r.try_get::<i32, _>("id").map(|v| v as i64)).unwrap_or(0);
@@ -1011,12 +999,9 @@ pub async fn get_graded_exam_results(
                 options,
             });
         }
-        pool.close().await;
         Ok(results)
     } else {
-        let pool = sqlx::MySqlPool::connect(&db_path)
-            .await
-            .map_err(|e| format!("MySQL connection failed: {}", e))?;
+        let pool = get_mysql_pool(&db_path).await?;
         let rows = sqlx::query(main_sql)
             .bind(attempt_id)
             .fetch_all(&pool)
@@ -1061,7 +1046,6 @@ pub async fn get_graded_exam_results(
                 options,
             });
         }
-        pool.close().await;
         Ok(results)
     }
 }
